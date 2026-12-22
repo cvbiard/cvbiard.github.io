@@ -142,7 +142,12 @@ function label(r){
  return'Eats '+low(plural(PLANTS[r.id].name,r.n))+' here';
 }
 const met=(list,bug)=>list.every(r=>have(r,bug)>=r.n);
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}}
+// Autosave: after every change, every few seconds, and on leaving the page.
+let written=null,savedAt=0,saveFailed=false;
+function save(){
+ try{const o=JSON.stringify(S);localStorage.setItem(KEY,o);written=o;savedAt=Date.now();saveFailed=false}
+ catch{if(!saveFailed){saveFailed=true;toast('This browser isn’t letting the garden save')}}
+}
 function toast(msg){const p=document.createElement('p');p.textContent=msg;$('toasts').append(p);while($('toasts').children.length>3)$('toasts').firstChild.remove();setTimeout(()=>p.remove(),3800)}
 const an=s=>(/^[aeiou]/i.test(s)?'An ':'A ')+s.toLowerCase();
 const pop=(x,y,text,c='#fff')=>fx.push({x,y,text,c,t:0});
@@ -467,7 +472,7 @@ const VIEWS={
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
   <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain, look around with two fingers or the right mouse button.</p></div>
-  <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">Progress saves in this browser.</p></div>`;
+  <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
   return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"',night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
@@ -637,12 +642,28 @@ function upgrade(o){
  const past=PAST[o?.v];if(!past||o.tiles?.length!==past[0]*past[1])return null;
  return refit(o,...past,COLS,ROWS).o;
 }
-function start(data){
- let old=data?.S;try{old=old||JSON.parse(localStorage.getItem(KEY))}catch{}
- S=upgrade(old)||fresh();setSize(S.cols,S.rows);paintScenery();
- const ro=new ResizeObserver(()=>{fit();render(last/1000)});ro.observe(cv);fit();ui();requestAnimationFrame(frame);
+function stored(){ // the saved garden, or null; one this version can't read is kept aside rather than overwritten
+ let raw=null;try{raw=localStorage.getItem(KEY)}catch{}
+ if(!raw)return null;
+ try{const o=upgrade(JSON.parse(raw));if(o){written=raw;return o}}catch{}
+ try{localStorage.setItem(KEY+'-unreadable',raw)}catch{}
+ return null;
 }
-addEventListener('pagehide',()=>S&&save());
+function start(data){
+ const found=data?.S?upgrade(data.S):stored();
+ S=found||fresh();setSize(S.cols,S.rows);paintScenery();
+ const ro=new ResizeObserver(()=>{fit();render(last/1000)});ro.observe(cv);fit();ui();if(found)toast('Welcome back! Your garden is just as you left it');requestAnimationFrame(frame);
+}
+// A tab in the background has already saved, so closing it later must not overwrite newer progress from another tab.
+let away=document.hidden;
+document.addEventListener('visibilitychange',()=>{
+ if(!S)return;
+ if(document.hidden){if(!away)save();away=true;return}
+ away=false;let raw=null;try{raw=localStorage.getItem(KEY)}catch{}
+ if(!raw||raw===written)return;
+ const o=stored();if(o){S=o;setSize(S.cols,S.rows);fx=[];spots=[];cursor=null;dirty=true;paintScenery();home();ui();toast('Caught up with your other tab')}
+});
+addEventListener('pagehide',()=>{if(S&&!away)save()});
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));
 hot?.ready?hot.ready(start):start(hot?.data??{});
 // Handy for tinkering in the console.
