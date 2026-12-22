@@ -7,8 +7,6 @@
   const SAVE_KEY = "paste-up-save-1";
   const DETAIL = 2; // drawing pixels per game unit
   const MIN_CUT = 150; // smallest cutout, in square units
-  const MIN_SCALE = 0.3;
-  const MAX_SCALE = 3;
   const STARTING_MAGAZINES = ["homebody"];
 
   const client = clients[0];
@@ -16,8 +14,9 @@
   const collageCtx = $("collage").getContext("2d");
 
   let owned = [...STARTING_MAGAZINES];
-  // Bottom to top. Each piece: { mag, page, points, ox, oy, x, y, rotation, scale, flip }
+  // Bottom to top. Each piece: { mag, page, points, ox, oy, gaps, x, y, rotation, flip }
   // points are relative to the piece's middle, which sat at (ox, oy) on the page.
+  // gaps are outlines on the page that were already missing when it was cut.
   let pieces = [];
   let selected = -1;
   let history = [];
@@ -41,7 +40,9 @@
       const data = JSON.parse(localStorage.getItem(SAVE_KEY));
       if (!data) return;
       owned = data.owned.filter((id) => magazines[id]);
-      pieces = data.pieces.filter((p) => owned.includes(p.mag) && magazines[p.mag].pages[p.page]);
+      pieces = data.pieces
+        .filter((p) => owned.includes(p.mag) && magazines[p.mag].pages[p.page])
+        .map(({ scale, ...p }) => ({ gaps: [], ...p })); // saves from the first version had scale and no gaps
     } catch {
       owned = [...STARTING_MAGAZINES];
       pieces = [];
@@ -109,26 +110,81 @@
     ctx.closePath();
   }
 
+  function onPage(piece) {
+    return piece.points.map(([x, y]) => [x + piece.ox, y + piece.oy]);
+  }
+
+  // Everything already cut from a page. Putting a piece back fills its hole.
+  function holesIn(mag, page) {
+    return pieces.filter((p) => p.mag === mag && p.page === page).map(onPage);
+  }
+
+  // A piece's picture and its paper edge. Moving a piece keeps the same points
+  // array, so that is what the pictures are stored against.
+  const MARGIN = 3;
+  const cutoutCache = new WeakMap();
+  function cutoutImages(piece) {
+    if (cutoutCache.has(piece.points)) return cutoutCache.get(piece.points);
+    const box = geometry.bounds(piece.points);
+    const x = box.x - MARGIN;
+    const y = box.y - MARGIN;
+    const w = Math.ceil(box.w + MARGIN * 2);
+    const h = Math.ceil(box.h + MARGIN * 2);
+
+    const image = makeCanvas(w * DETAIL, h * DETAIL);
+    const ctx = image.getContext("2d");
+    ctx.scale(DETAIL, DETAIL);
+    ctx.translate(-x - piece.ox, -y - piece.oy);
+    ctx.save();
+    trace(ctx, onPage(piece));
+    ctx.clip();
+    ctx.drawImage(pageImage(piece.mag, piece.page), 0, 0, PAGE.w, PAGE.h);
+    ctx.restore();
+    ctx.globalCompositeOperation = "destination-out";
+    for (const gap of piece.gaps) {
+      trace(ctx, gap);
+      ctx.fill();
+    }
+
+    const edge = makeCanvas(image.width, image.height);
+    const edgeCtx = edge.getContext("2d");
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2;
+      edgeCtx.drawImage(image, Math.cos(angle) * 2.5, Math.sin(angle) * 2.5);
+    }
+    edgeCtx.globalCompositeOperation = "source-in";
+    edgeCtx.fillStyle = "#fffdf6";
+    edgeCtx.fillRect(0, 0, edge.width, edge.height);
+
+    const images = { image, edge, x, y, w, h };
+    cutoutCache.set(piece.points, images);
+    return images;
+  }
+
+  // How much paper a piece really has, leaving out holes it was cut across.
+  function paperArea(piece) {
+    const { image } = cutoutImages(piece);
+    const { data } = image.getContext("2d").getImageData(0, 0, image.width, image.height);
+    let count = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 127) count++;
+    return count / DETAIL ** 2;
+  }
+
   function drawPiece(ctx, piece, paperEdge) {
+    const { image, edge, x, y, w, h } = cutoutImages(piece);
     ctx.save();
     ctx.translate(piece.x, piece.y);
     ctx.rotate(piece.rotation);
-    ctx.scale(piece.scale * (piece.flip ? -1 : 1), piece.scale);
-    trace(ctx, piece.points);
+    if (piece.flip) ctx.scale(-1, 1);
     if (paperEdge) {
       ctx.save();
       ctx.shadowColor = "rgb(0 0 0 / 45%)";
       ctx.shadowBlur = 7;
       ctx.shadowOffsetY = 3;
-      ctx.fillStyle = ctx.strokeStyle = "#fffdf6";
-      ctx.lineWidth = 2.5 / piece.scale;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-      ctx.fill();
+      ctx.drawImage(edge, x, y, w, h);
       ctx.restore();
     }
-    ctx.clip();
-    ctx.drawImage(pageImage(piece.mag, piece.page), -piece.ox, -piece.oy, PAGE.w, PAGE.h);
+    ctx.drawImage(image, x, y, w, h);
     ctx.restore();
   }
 
@@ -178,7 +234,22 @@
   function renderPage() {
     const { title, pages } = magazines[magazine];
     pageCtx.setTransform(DETAIL, 0, 0, DETAIL, 0, 0);
+    pageCtx.clearRect(0, 0, PAGE.w, PAGE.h);
     pageCtx.drawImage(pageImage(magazine, pageIndex), 0, 0, PAGE.w, PAGE.h);
+    const holes = holesIn(magazine, pageIndex);
+    pageCtx.globalCompositeOperation = "destination-out";
+    for (const hole of holes) {
+      trace(pageCtx, hole);
+      pageCtx.fill();
+    }
+    pageCtx.globalCompositeOperation = "source-atop"; // only on paper that's left
+    pageCtx.strokeStyle = "rgb(0 0 0 / 40%)";
+    pageCtx.lineWidth = 2;
+    for (const hole of holes) {
+      trace(pageCtx, hole);
+      pageCtx.stroke();
+    }
+    pageCtx.globalCompositeOperation = "source-over";
     if (lasso && lasso.length > 1) outline(pageCtx, lasso);
     $("page").setAttribute("aria-label", `${title}, page ${pageIndex + 1}. Draw around something to cut it out.`);
     $("page-number").textContent = `${pageIndex + 1} of ${pages.length}`;
@@ -221,12 +292,12 @@
     const next = { ...pieces[selected], ...changes };
     next.x = Math.min(CANVAS.w, Math.max(0, next.x));
     next.y = Math.min(CANVAS.h, Math.max(0, next.y));
-    next.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next.scale));
     pieces = pieces.map((p, i) => (i === selected ? next : p));
   }
 
   function changed() {
     save();
+    renderPage();
     renderCollage();
   }
 
@@ -240,8 +311,6 @@
 
   const TURN = Math.PI / 24;
   const pieceActions = {
-    smaller: (p) => replaceSelected({ scale: p.scale / 1.1 }),
-    larger: (p) => replaceSelected({ scale: p.scale * 1.1 }),
     left: (p) => replaceSelected({ rotation: p.rotation - TURN }),
     right: (p) => replaceSelected({ rotation: p.rotation + TURN }),
     flip: (p) => replaceSelected({ flip: !p.flip }),
@@ -312,6 +381,10 @@
     renderPage();
   });
 
+  function overlaps(a, b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+
   function cut(points) {
     if (points.length < 3 || geometry.area(points) < MIN_CUT) {
       hint("That snip was too small. Hold down and draw all the way around something.");
@@ -320,24 +393,34 @@
     const box = geometry.bounds(points);
     const ox = box.x + box.w / 2;
     const oy = box.y + box.h / 2;
+    const piece = {
+      mag: magazine,
+      page: pageIndex,
+      points: points.map(([x, y]) => [+(x - ox).toFixed(1), +(y - oy).toFixed(1)]),
+      ox, oy,
+      gaps: holesIn(magazine, pageIndex).filter((hole) => overlaps(box, geometry.bounds(hole))),
+      x: CANVAS.w / 2,
+      y: CANVAS.h / 2,
+      rotation: 0,
+      flip: false,
+    };
+    if (paperArea(piece) < MIN_CUT) {
+      hint("That part has already been cut out. Try somewhere with paper left.");
+      return;
+    }
     remember();
-    pieces = [
-      ...pieces,
-      {
-        mag: magazine,
-        page: pageIndex,
-        points: points.map(([x, y]) => [+(x - ox).toFixed(1), +(y - oy).toFixed(1)]),
-        ox, oy,
-        x: CANVAS.w / 2,
-        y: CANVAS.h / 2,
-        rotation: 0,
-        scale: 1,
-        flip: false,
-      },
-    ];
+    pieces = [...pieces, piece];
     selected = pieces.length - 1;
-    hint("Drag the cutout into place. Drag its red handle to resize and turn it.");
+    hint("Drag the cutout into place. Drag its red handle to turn it.");
     changed();
+  }
+
+  function isOnPiece(piece, point) {
+    const [x, y] = geometry.toPiece(piece, point);
+    return (
+      geometry.contains(piece.points, x, y) &&
+      !piece.gaps.some((gap) => geometry.contains(gap, x + piece.ox, y + piece.oy))
+    );
   }
 
   $("collage").addEventListener("pointerdown", (event) => {
@@ -353,7 +436,7 @@
         return;
       }
     }
-    selected = pieces.findLastIndex((p) => geometry.contains(p.points, ...geometry.toPiece(p, [x, y])));
+    selected = pieces.findLastIndex((p) => isOnPiece(p, [x, y]));
     if (selected >= 0) drag = { kind: "move", before: pieces, piece: pieces[selected], x, y };
     renderCollage();
   });
@@ -368,8 +451,7 @@
       const from = [drag.x - piece.x, drag.y - piece.y];
       const to = [x - piece.x, y - piece.y];
       const turn = Math.atan2(to[1], to[0]) - Math.atan2(from[1], from[0]);
-      const grow = Math.hypot(...to) / Math.max(1, Math.hypot(...from));
-      replaceSelected({ rotation: piece.rotation + turn, scale: piece.scale * grow });
+      replaceSelected({ rotation: piece.rotation + turn });
     }
     renderCollage();
   });

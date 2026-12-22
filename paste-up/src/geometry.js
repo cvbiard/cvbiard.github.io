@@ -34,10 +34,10 @@
     return inside;
   }
 
-  // A piece is drawn as: translate, rotate, scale, then mirror.
+  // A piece is drawn as: translate, rotate, then mirror.
   function toCanvas(piece, [px, py]) {
-    const x = px * piece.scale * (piece.flip ? -1 : 1);
-    const y = py * piece.scale;
+    const x = piece.flip ? -px : px;
+    const y = py;
     const cos = Math.cos(piece.rotation);
     const sin = Math.sin(piece.rotation);
     return [piece.x + x * cos - y * sin, piece.y + x * sin + y * cos];
@@ -48,8 +48,8 @@
     const dy = cy - piece.y;
     const cos = Math.cos(piece.rotation);
     const sin = Math.sin(piece.rotation);
-    const x = (dx * cos + dy * sin) / piece.scale;
-    const y = (-dx * sin + dy * cos) / piece.scale;
+    const x = dx * cos + dy * sin;
+    const y = -dx * sin + dy * cos;
     return [piece.flip ? -x : x, y];
   }
 
