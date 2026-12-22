@@ -543,12 +543,14 @@ const GROUND={soil:['#7d5039',0],sand:['#edc989',.04],grass:['#7cc04b',.08],moss
 const cv=$('game'),g=cv.getContext('2d');
 let dpr=1;
 // Sharpness of the 3D picture. It steps down while the game runs below 48 fps, and stops at 1.
-let sharp=2,slowN=0,slowT=-1;
+// After that the painted look works out its strokes at fewer points, down to half as many each way.
+let sharp=2,coarse=1,slowN=0,slowT=-1;
 function pace(real){
  if(!gl||real>.25){slowN=0;slowT=0;return}
  slowT+=real;if(slowT<0)return;slowN++;if(slowT<.8)return;
  const rate=slowN/slowT,now=Math.min(dpr,sharp);slowN=0;slowT=0;
  if(rate<48&&now>1){sharp=Math.max(1,now-.25);const[w,h]=view();gl.setPixelRatio(sharp);gl.setSize(w,h,false)}
+ else if(rate<48&&painted&&coarse>.5)coarse-=.125;
 }
 const hash=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s)};
 const heart=(c,x,y,s,f)=>{c.fillStyle=f;c.beginPath();c.moveTo(x,y+s);c.bezierCurveTo(x-s*2,y-s*.4,x-s*.8,y-s*1.5,x,y-s*.4);c.bezierCurveTo(x+s*.8,y-s*1.5,x+s*2,y-s*.4,x,y+s);c.fill()};
@@ -597,7 +599,7 @@ function restyle(){for(const id in kinds)for(const p of kinds[id].parts)if(p.mes
 const FOV=24,world=new THREE.Scene(),eye=new THREE.PerspectiveCamera(FOV,1,.5,600),sky=new THREE.HemisphereLight('#ffffff','#9aa77c',1.7),sun=new THREE.DirectionalLight('#fff3dc',2.3);
 let gl=null;
 try{gl=new THREE.WebGLRenderer({canvas:$('scene'),antialias:true})}catch{failed('This game needs WebGL, which is turned off or missing in this browser.')}
-if(gl){gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFShadowMap}
+if(gl){gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFShadowMap;gl.info.autoReset=false}
 sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;
 world.background=new THREE.Color('#69a94d');world.add(sky,sun,sun.target);
 const lawn=new THREE.Mesh(new THREE.PlaneGeometry(600,600).rotateX(-Math.PI/2),paint('#69a94d'));lawn.position.y=LAWN;lawn.receiveShadow=true;world.add(lawn);
@@ -634,7 +636,7 @@ function glow(x,y,z,size,colour,power){if(glows.count>=256)return;M.makeScale(si
 // The box round the tile under the mouse: four bars and a red fill, in the scene so that objects in front cover it
 const mark=new THREE.Group(),markLine=new THREE.MeshBasicMaterial(),bars=[0,1,2,3].map(()=>new THREE.Mesh(SHAPES.box,markLine));
 const markFill=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#e02034',transparent:true,opacity:.45,depthWrite:false}));
-mark.add(...bars,markFill);mark.visible=false;world.add(mark);
+mark.add(...bars,markFill);mark.visible=false;
 function showMark(spot,bad,area){ // area is a block of tiles about to be filled with terrain
  mark.visible=!!(spot||area);if(!mark.visible)return;
  const[x,y,x1,y1]=area||[...cursor,...cursor],w=Math.max(.03,2.5/(T*cam.z)),rx=(x1-x)/2+.47-w/2,rz=(y1-y)/2+.47-w/2; // lines stay about 2.5 pixels wide at any zoom
@@ -643,6 +645,79 @@ function showMark(spot,bad,area){ // area is a block of tiles about to be filled
  bars.forEach((b,i)=>{const s=i%2?1:-1;if(i<2){b.position.set(0,0,s*rz);b.scale.set(rx*2+w,.01,w)}else{b.position.set(s*rx,0,0);b.scale.set(w,.01,rz*2-w)}});
  markFill.scale.set(rx*2,1,rz*2);
 }
+
+// ---------- Painted look ----------
+// The scene is drawn into a texture, then: strokes follow the shapes (an anisotropic Kuwahara filter), soft outlines are
+// found from depth and brightness (Sobel), and a paper grain goes over it all. Colours in these passes are sRGB, as the eye sees them.
+const PAINTED=KEY+'-painted';let painted=yes('settings.paintedLook');{const v=chosen(PAINTED,painted);if(v)painted=v!=='off'}
+const topScene=new THREE.Scene(); // holds the tile box while the look is on, so it stays crisp
+const placeMark=()=>(painted?topScene:world).add(mark);placeMark();
+const painting=(()=>{
+ let made=null;
+ const pass=(uniforms,body,more)=>new THREE.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:'varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:'varying vec2 at;uniform vec2 px;'+body,...more});
+ function grain(){ // a repeating square of woven threads with uneven fibres, 128 being plain
+  const n=256,d=new Uint8Array(n*n),rough=(x,y,c)=>{const k=n/c,i=Math.floor(x/c),j=Math.floor(y/c),u=x/c-i,v=y/c-j,a=u*u*(3-2*u),b=v*v*(3-2*v),h=(p,q)=>hash(p%k+c*7,q%k+c*13);return(h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b-.5};
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const up=(x>>2)+(y>>2)&1,thread=Math.sin(((up?x:y)%4+.5)/4*Math.PI)-.64;d[y*n+x]=Math.max(0,Math.min(255,128+thread*70+rough(x,y,1)*70+rough(x,y,2)*70+rough(x,y,16)*60))}
+  const t=new THREE.DataTexture(d,n,n,THREE.RedFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;return t;
+ }
+ function slices(){ // shader lines for 33 samples in a disc, each with its share of the slices it falls in. Worked out here once, not for every pixel.
+  const zeta=.5,eta=(zeta+Math.cos(.58))/Math.sin(.58)**2,n=v=>v.toFixed(5);
+  return[[0,1,0],[.34,8,0],[.66,8,.5],[.95,16,.5]].flatMap(([r,count,turn])=>Array.from({length:count},(_,i)=>{
+   const u=(i+turn)/count*Math.PI*2,x=r*Math.cos(u),y=r*Math.sin(u),w=[];
+   for(let k=0;k<8;k++){const e=k*Math.PI/4,p=(x*Math.cos(e)+y*Math.sin(e))/2,q=(y*Math.cos(e)-x*Math.sin(e))/2;w.push(Math.max(0,p+zeta-eta*q*q)**2)}
+   const all=w.reduce((p,q)=>p+q),g=Math.exp(-3.125*r*r/4);
+   return`c=texture2D(map,at+a*${n(x)}+b*${n(y)}).rgb;q=c*c;`+w.map((v,k)=>v/all>.01?`m[${k}]+=vec4(c,1.)*${n(v/all*g)};s[${k}]+=q*${n(v/all*g)};`:'').join('');
+  })).join('\n');
+ }
+ function make(){
+  const target=(type,o)=>new THREE.WebGLRenderTarget(1,1,{type,depthBuffer:false,...o}),px={value:new THREE.Vector2()},t=x=>({value:x.texture});
+  const scene=target(THREE.UnsignedByteType,{depthBuffer:true,samples:4,colorSpace:THREE.SRGBColorSpace,depthTexture:new THREE.DepthTexture(1,1)});
+  const flat=target(THREE.UnsignedByteType),flow=target(THREE.HalfFloatType),flow2=target(THREE.HalfFloatType),strokes=target(THREE.UnsignedByteType);
+  const smooth=(from,dir)=>pass({px,map:t(from)},`uniform sampler2D map;void main(){vec4 c=vec4(0.);float n=0.;for(int i=-2;i<=2;i++){float w=exp(-float(i*i)/2.);c+=texture2D(map,at+px*vec2(${dir})*float(i))*w;n+=w;}gl_FragColor=c/n;}`);
+  const steps=[
+   [flat,pass({px,map:t(scene)},'uniform sampler2D map;void main(){gl_FragColor=sRGBTransferOETF(vec4(texture2D(map,at).rgb,1.));}')],
+   // which way the edges run at each point, at half size
+   [flow,pass({px,map:t(flat)},`uniform sampler2D map;vec3 c(float x,float y){return texture2D(map,at+px*vec2(x,y)).rgb;}
+    void main(){vec3 a=c(-1.,-1.),b=c(1.,-1.),d=c(-1.,1.),e=c(1.,1.),
+     u=(b+2.*c(1.,0.)+e-a-2.*c(-1.,0.)-d)/4.,v=(d+2.*c(0.,1.)+e-a-2.*c(0.,-1.)-b)/4.;gl_FragColor=vec4(dot(u,u),dot(u,v),dot(v,v),1.);}`)],
+   [flow2,smooth(flow,'1.,0.')],[flow,smooth(flow2,'0.,1.')],
+   // Eight overlapping slices of an ellipse stretched along the edge. The calmest slices decide the colour. Even areas have no edges to follow, so they are left alone.
+   [strokes,pass({px,map:t(flat),flow:t(flow),size:{value:4}},`uniform sampler2D map,flow;uniform float size;
+    void main(){
+     vec3 f=texture2D(flow,at).xyz;float gap=sqrt((f.x-f.z)*(f.x-f.z)+4.*f.y*f.y),sum=f.x+f.z;
+     if(sum<4e-5){gl_FragColor=texture2D(map,at);return;}
+     float A=gap/sum;vec2 along=vec2((sum+gap)*.5-f.x,-f.y);along=dot(along,along)>1e-12?normalize(along):vec2(0.,1.);
+     vec2 a=along*size*(1.+A)*px,b=vec2(-along.y,along.x)*size/(1.+A)*px;
+     vec4 m[8];vec3 s[8],c,q;for(int k=0;k<8;k++){m[k]=vec4(0.);s[k]=vec3(0.);}
+     ${slices()}
+     vec4 sum4=vec4(0.);
+     for(int k=0;k<8;k++){vec3 c=m[k].rgb/m[k].w,d=abs(s[k]/m[k].w-c*c);float h=min(1000.*(d.r+d.g+d.b),1e4);h*=h;sum4+=vec4(c,1.)/(1.+h*h);}
+     gl_FragColor=vec4(sum4.rgb/max(sum4.w,1e-20),1.);}`)],
+   [null,pass({px,map:t(strokes),deep:{value:scene.depthTexture},paper:{value:grain()},lens:{value:new THREE.Vector2(eye.near,eye.far)},tile:{value:1},ratio:{value:1}},`uniform sampler2D map,deep,paper;uniform vec2 lens;uniform float tile,ratio;
+    float far(float x,float y){float d=texture2D(deep,at+px*vec2(x,y)).r;return lens.x*lens.y/(lens.y-d*(lens.y-lens.x));}
+    float lit(float x,float y){return dot(texture2D(map,at+px*vec2(x,y)).rgb,vec3(.299,.587,.114));}
+    #define SOBEL(f) length(vec2(f(1.,-1.)+2.*f(1.,0.)+f(1.,1.)-f(-1.,-1.)-2.*f(-1.,0.)-f(-1.,1.),f(-1.,1.)+2.*f(0.,1.)+f(1.,1.)-f(-1.,-1.)-2.*f(0.,-1.)-f(1.,-1.))/4.)
+    void main(){
+     float step1=SOBEL(far)-2./tile, // in tiles, less the slope of level ground
+      line=max(smoothstep(.08,.45,step1)*.42,smoothstep(.07,.3,SOBEL(lit))*.26);
+     vec3 c=mix(texture2D(map,at).rgb,vec3(.11,.13,.12),line);
+     c*=1.+(texture2D(paper,gl_FragCoord.xy/ratio/256.).r-.502)*.3;
+     gl_FragColor=vec4(c,1.);gl_FragDepth=texture2D(deep,at).r;}`,{depthTest:true,depthWrite:true,depthFunc:THREE.AlwaysDepth})]];
+  const sheet=new THREE.Mesh(new THREE.PlaneGeometry(2,2));sheet.frustumCulled=false;const room=new THREE.Scene();room.add(sheet);
+  return{scene,small:[flat,strokes],half:[flow,flow2],steps,sheet,room,px,lens:new THREE.Camera()};
+ }
+ const full=new THREE.Vector2();
+ return(w,h,tile)=>{ // view size and tile size in CSS pixels. Strokes are worked out at one point per CSS pixel or fewer, so sharp screens cost no more.
+  made??=make();const{scene,small,half,steps,sheet,room,px,lens}=made;gl.getDrawingBufferSize(full);
+  scene.setSize(full.x,full.y);const ratio=full.x/w;w=Math.max(1,Math.round(w*coarse));h=Math.max(1,Math.round(h*coarse));for(const t of small)t.setSize(w,h);for(const t of half)t.setSize(w+1>>1,h+1>>1);
+  gl.setRenderTarget(scene);gl.render(world,eye);
+  steps[4][1].uniforms.size.value=Math.max(2,Math.min(6,tile*.1))*coarse; // finer strokes when zoomed out, so small things stay readable
+  const last=steps[5][1].uniforms;last.ratio.value=ratio;last.tile.value=tile*ratio;
+  for(const[to,m]of steps){const from=m.uniforms.flow||!to?[to?w:full.x,to?h:full.y]:[m.uniforms.map.value.image.width,m.uniforms.map.value.image.height];px.value.set(1/from[0],1/from[1]); // one pixel of the picture being read
+   sheet.material=m;gl.setRenderTarget(to);gl.render(room,lens)}
+  gl.autoClear=false;gl.render(topScene,eye);gl.autoClear=true;
+ };
+})();
 
 const tiles3=new THREE.InstancedMesh(SHAPES.box,new THREE.MeshLambertMaterial(),SIZE.max[0]*SIZE.max[1]);
 tiles3.frustumCulled=false;tiles3.receiveShadow=true;tiles3.count=0;world.add(tiles3);
@@ -731,7 +806,7 @@ function render(t){
  if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d&&!spot.stump&&!spot.weed)if(tool.id==='bridge')standBridge(...cursor,':ghost');else stand((tool.cat==='plant'?'sprout':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
  showMark(spot,bad,area);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
- gl.render(world,eye);
+ gl.info.reset();if(painted)painting(a.w,a.h,T*cam.z);else gl.render(world,eye);
 
  // flat layer on top: words and Dev overlays
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,a.w,a.h);
@@ -806,7 +881,7 @@ const VIEWS={
   return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${S.bugs.some(b=>b.sp===k&&b.state!=='leave')?`<p><strong>Happiness</strong> ${S.bugs.filter(b=>b.sp===k&&b.state!=='leave').map(b=>Math.round(b.joy??wish(k))+'%').join(', ')}</p>`:''}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
-  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain, planting or digging, look around with two fingers or the right mouse button.</p></div>
+  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}${btn('painted','data-act="painted"','Painted look',painted)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain, planting or digging, look around with two fingers or the right mouse button.</p></div>
   <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
@@ -857,6 +932,7 @@ const ACTS={
  resize(){resize(want.cols,want.rows)},
  sellall(){Object.keys(S.basket).forEach(k=>sell(k,true))},pause(){paused=!paused},full:toggleFull,
  cel(){cel=!cel;restyle();try{localStorage.setItem(CEL,cel?'on':'off')}catch{}},
+ painted(){painted=!painted;placeMark();sharp=2;coarse=1;fit();try{localStorage.setItem(PAINTED,painted?'on':'off')}catch{}},
  watery(){watery=!watery;try{localStorage.setItem(WATERY,watery?'on':'off')}catch{}},
  weeds(){weedy=!weedy;try{localStorage.setItem(WEEDY,weedy?'on':'off')}catch{}},
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
@@ -1140,5 +1216,5 @@ const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));
 await loadModels();
 hot?.ready?hot.ready(start):start(hot?.data??{});
 // Handy for tinkering in the console.
-window.terrarium={get state(){return S},resize,cam,dev,step,use,refusal,where,project,MODELS,gl,sun,setTool:(cat,id='')=>{tool={cat,id};ui()},ui};
+window.terrarium={get detail(){return{sharp,coarse}},set detail(v){({sharp,coarse}=v);fit()},get state(){return S},resize,cam,dev,step,use,refusal,where,project,MODELS,gl,sun,setTool:(cat,id='')=>{tool={cat,id};ui()},ui};
 }</script></body></html>

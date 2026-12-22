@@ -12,6 +12,8 @@
   "settings": {
     "_about": "What the Settings and Dev menus start with. Changing one here replaces what a browser had saved for it.",
     "celShading": true,
+    "_paintedLook": "Brush strokes, soft outlines and paper grain over the whole garden.",
+    "paintedLook": true,
     "daySpeed": 1,
     "_timeOfDay": "cycle, day or night. day and night make it permanent.",
     "timeOfDay": "cycle",
