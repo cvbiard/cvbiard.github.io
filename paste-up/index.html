@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paste-Up</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="src/geometry.js" defer></script>
+  <script src="src/grading.js" defer></script>
+  <script src="src/magazines.js" defer></script>
+  <script src="src/clients.js" defer></script>
+  <script src="src/main.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Paste-Up</h1>
+    <p id="collection"></p>
+  </header>
+
+  <main>
+    <section id="brief" class="sheet" hidden>
+      <div class="person">
+        <canvas id="brief-portrait" width="480" height="560" role="img"></canvas>
+        <div>
+          <h2 id="brief-name" tabindex="-1"></h2>
+          <p id="brief-about" class="quiet"></p>
+          <blockquote id="brief-request"></blockquote>
+        </div>
+      </div>
+      <figure>
+        <canvas id="brief-photo" width="600" height="450" role="img" aria-label="Reference photo: a red boat with a white sail on a dark blue sea, an orange sun at the upper right and a sandy beach along the bottom"></canvas>
+        <figcaption>The photo to match</figcaption>
+      </figure>
+      <div class="actions">
+        <button id="start" class="primary"></button>
+        <button id="reset" hidden>Erase saved progress</button>
+      </div>
+    </section>
+
+    <section id="desk" hidden>
+      <div class="magazine">
+        <div class="tabs" id="tabs" role="group" aria-label="Your magazines"></div>
+        <canvas id="page" width="720" height="960" role="img"></canvas>
+        <div class="row">
+          <button id="prev-page">Previous page</button>
+          <span id="page-number"></span>
+          <button id="next-page">Next page</button>
+        </div>
+      </div>
+
+      <div class="work">
+        <div class="reference">
+          <canvas id="desk-photo" width="600" height="450" role="img" aria-label="Reference photo"></canvas>
+          <div class="notes">
+            <p id="hint" role="status"></p>
+            <div class="row finish">
+              <button id="undo">Undo</button>
+              <button id="see-brief">See the request</button>
+              <button id="submit" class="primary">Show the client</button>
+            </div>
+          </div>
+        </div>
+        <canvas id="collage" width="1200" height="900" tabindex="0" aria-label="Your collage. Arrow keys move the selected cutout."></canvas>
+        <div class="row" role="group" aria-label="Selected cutout">
+          <button data-piece="smaller">Smaller</button>
+          <button data-piece="larger">Larger</button>
+          <button data-piece="left">Turn left</button>
+          <button data-piece="right">Turn right</button>
+          <button data-piece="flip">Flip</button>
+          <button data-piece="forward">Bring forward</button>
+          <button data-piece="back">Send back</button>
+          <button data-piece="remove">Remove</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="result" class="sheet" hidden>
+      <div class="person">
+        <canvas id="result-portrait" width="480" height="560" role="img"></canvas>
+        <div>
+          <h2 id="result-heading" tabindex="-1"></h2>
+          <blockquote id="result-words"></blockquote>
+          <ul id="result-notes"></ul>
+        </div>
+      </div>
+      <div class="compare">
+        <figure>
+          <canvas id="result-collage" width="1200" height="900" role="img" aria-label="Your collage"></canvas>
+          <figcaption>Your collage</figcaption>
+        </figure>
+        <figure>
+          <canvas id="result-photo" width="600" height="450" role="img" aria-label="Reference photo"></canvas>
+          <figcaption>The photo</figcaption>
+        </figure>
+      </div>
+      <dl id="result-parts"></dl>
+      <div id="payment" hidden>
+        <canvas id="payment-cover" width="720" height="960" role="img"></canvas>
+        <div>
+          <h3 id="payment-heading"></h3>
+          <blockquote id="payment-words"></blockquote>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="keep-working">Keep working on it</button>
+        <button id="again" class="primary">Start a fresh collage</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

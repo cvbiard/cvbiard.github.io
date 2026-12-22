@@ -1,0 +1,128 @@
+:root {
+  --mat: #35594b;
+  --mat-line: #40665a;
+  --paper: #f6f1e4;
+  --ink: #26312c;
+  --quiet: #5c655c;
+  --red: #b5342e;
+  --chalk: #e9f0e6;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background-color: var(--mat);
+  background-image:
+    linear-gradient(var(--mat-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+  font: 16px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+
+header, main {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 20px;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 20px;
+  color: var(--chalk);
+}
+
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3, blockquote { font-family: Georgia, serif; text-wrap: balance; }
+h1 { font-size: 28px; }
+h2 { font-size: 26px; line-height: 1.2; }
+h2:focus { outline: none; }
+canvas { display: block; max-width: 100%; }
+figure { margin: 0; }
+figcaption, .quiet { color: var(--quiet); font-size: 14px; }
+
+blockquote {
+  margin: 12px 0 0;
+  max-width: 46ch;
+  font-size: 19px;
+  text-wrap: pretty;
+}
+
+button {
+  min-height: 40px;
+  padding: 6px 13px;
+  border: 1px solid #b9b7a4;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #fffdf6; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #9c2a25; }
+:focus-visible { outline: 3px solid #f0b04a; outline-offset: 2px; }
+
+/* Request and result */
+.sheet {
+  display: grid;
+  gap: 24px;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 28px;
+  background: var(--paper);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
+}
+.person { display: grid; grid-template-columns: 170px 1fr; gap: 24px; align-items: start; }
+.person canvas { width: 100%; }
+#brief figure { max-width: 480px; }
+.actions, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.compare canvas { width: 100%; background: #fffdf6; border: 1px solid #d8d2bf; }
+#result-notes { margin: 12px 0 0; padding-left: 20px; }
+#result-notes:empty { display: none; }
+#result-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; }
+#result-parts dt { color: var(--quiet); font-size: 14px; }
+#result-parts dd { margin: 0; font-weight: 600; }
+#payment {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 20px;
+  align-items: center;
+  padding-top: 24px;
+  border-top: 1px dashed #a9a591;
+}
+#payment canvas { width: 100%; box-shadow: 0 3px 10px rgb(0 0 0 / 35%); transform: rotate(-3deg); }
+
+/* Work desk. The width cap keeps the whole desk in view on short windows. */
+#desk { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.magazine, .work { display: grid; gap: 10px; }
+.magazine .row { justify-content: space-between; color: var(--chalk); }
+.work { max-width: max(480px, calc((100vh - 320px) * 4 / 3)); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { background: transparent; border-color: var(--chalk); color: var(--chalk); }
+.tabs button:hover { background: var(--mat-line); }
+.tabs button[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
+#page, #collage { width: 100%; touch-action: none; box-shadow: 0 4px 16px rgb(0 0 0 / 35%); }
+#page { cursor: crosshair; }
+#collage { background: #fffdf6; }
+.reference { display: grid; grid-template-columns: 170px 1fr; gap: 16px; align-items: center; color: var(--chalk); }
+.reference canvas { width: 100%; border: 5px solid #fff; }
+.notes { display: grid; gap: 12px; }
+
+@media (max-width: 760px) {
+  header, main { padding: 12px; }
+  .sheet { padding: 18px; }
+  .person { grid-template-columns: 96px 1fr; gap: 16px; }
+  blockquote { font-size: 17px; }
+  #desk { grid-template-columns: minmax(0, 1fr); }
+  .reference { grid-template-columns: 120px 1fr; }
+}
