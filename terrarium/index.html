@@ -22,7 +22,8 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #top{top:12px;justify-content:space-between;align-items:flex-start}
 #purse{background:var(--paper);border-radius:14px;padding:8px 14px 6px;box-shadow:var(--lift);font-size:14px;font-weight:700;line-height:1.25}
 #coins{display:block;font:800 21px/1.1 Grandstander,sans-serif;color:var(--hot);font-variant-numeric:tabular-nums}
-#menus{display:flex;gap:6px}
+#menus{display:flex;gap:6px;transition:opacity .15s}
+#menus.away:not(:has(:focus-visible)){opacity:0;pointer-events:none;transition:opacity .3s .5s}
 #menus button{position:relative;display:grid;justify-items:center;gap:2px;width:68px;padding:7px 2px 5px;font-size:13px;border:0;border-radius:14px;box-shadow:var(--lift)}
 #menus svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #badge{position:absolute;top:-6px;right:-4px;background:var(--hot);color:#fff;border-radius:11px;min-width:22px;padding:2px 6px;font-size:13px}
@@ -34,7 +35,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #tools button{border-color:transparent}
 #tools button[data-item]{padding:2px 6px;display:flex;align-items:center;gap:6px}
 #tools img{width:38px;height:38px}
-#tools #m-shop{position:relative;display:flex;align-items:center;gap:6px}#tools svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#tools [data-menu]{position:relative;display:flex;align-items:center;gap:6px}#tools svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #panel{position:fixed;z-index:2;top:92px;right:12px;width:360px;max-height:calc(100% - 184px);background:var(--paper);border-radius:20px;box-shadow:var(--lift);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
 #panel.low{top:auto;bottom:88px;left:0;right:0;margin:auto;width:min(520px,calc(100% - 24px));max-height:min(56%,calc(100% - 184px))}
@@ -65,14 +66,13 @@ li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf
 @media(max-width:700px){
  #menus button{width:56px;min-height:52px}#menus{gap:5px}#top{gap:6px;left:8px;right:8px}#purse{padding:8px 10px 6px;font-size:13px}#coins{font-size:18px}
  #panel{top:auto;left:8px;right:8px;bottom:84px;width:auto;max-height:min(56%,calc(100% - 184px))}
- #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools button[data-item]{padding:2px 4px}#tools button[data-item] span{display:none}
+ #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools button[data-item]{padding:2px 4px}#tools button[data-item] span{display:none}#tools [data-menu]{display:grid;justify-items:center;gap:0;padding:3px 8px;font-size:13px}#tools #t-remove{font-size:13px}
 }
 </style></head><body>
 <h1>Bug terrarium</h1>
 <canvas id="game" tabindex="0" role="application" aria-label="Garden. Arrow keys move the cursor, Enter uses the selected tool, plus and minus zoom."></canvas>
 <div id="top"><div id="purse"><span id="coins"></span><span id="clock"></span></div>
 <nav id="menus" aria-label="Menus">
-<button id="m-journal" data-menu="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>Journal</button>
 <button id="m-settings" data-menu="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h8M17 6h4M3 12h3M12 12h9M3 18h10M19 18h2"/><circle cx="14" cy="6" r="2.500"/><circle cx="9" cy="12" r="2.500"/><circle cx="16" cy="18" r="2.500"/></svg>Settings</button>
 <button id="m-dev" data-menu="dev" aria-label="Developer tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>Dev</button>
 </nav></div>
@@ -457,7 +457,7 @@ function icon(key,mode){ // sprites reused as button and journal pictures
 const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={shop:'Shop',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
 const put=(el,html)=>{if(el._h===html)return;const f=document.activeElement?.id;el._h=html;el.innerHTML=html;if(f&&document.activeElement===document.body)$(f)?.focus()};
 const btn=(id,data,text,on)=>`<button id="${id}" ${data}${on===undefined?'':` aria-pressed="${!!on}"`}>${text}</button>`;
-const BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
+const BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint. Crops within two tiles of water grow faster.';
@@ -493,10 +493,11 @@ function ui(){
  $('clock').textContent=`Day ${1+(S.time/DAY|0)}, ${paused?'paused':night()?'night':'daytime'}`;
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
- put($('tools'),btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
- $('panel').hidden=!menu;$('panel').className=menu==='shop'?'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
+ put($('tools'),btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
+ $('panel').hidden=!menu;$('panel').className=low()?'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
+const low=()=>menu==='shop'||menu==='journal'; // these two open above the toolbar, the others under the top right buttons
 function open(m){menu=m;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
@@ -567,7 +568,7 @@ function quiet(){ // areas round the menus that never scroll, each reaching the 
  const[w,h]=view(),{zy,zt}=zones(),t=$('tools').getBoundingClientRect(),n=$('menus').getBoundingClientRect(),a=zone.bar,m=zone.menu;
  const box=(x0,y0,x1,y1)=>{x0=Math.max(0,x0);y0=Math.max(0,y0);return{x:x0,y:y0,w:Math.min(w,x1)-x0,h:Math.min(h,y1)-y0}};
  const all=[box(t.left-a,Math.min(t.top-a,h-zy),t.right+a,h),box(n.left-m,0,w,Math.max(n.bottom+m,zt))];
- if(menu){const p=$('panel').getBoundingClientRect();all.push(menu==='shop'?box(p.left-a,p.top-a,p.right+a,h):box(p.left-m,p.top-m,w,p.bottom+m))}
+ if(menu){const p=$('panel').getBoundingClientRect();all.push(low()?box(p.left-a,p.top-a,p.right+a,h):box(p.left-m,p.top-m,w,p.bottom+m))}
  return all;
 }
 // Scroll speed by depth into a zone: 0 where it starts, 1 at the screen edge. A bigger CURVE stays gentle for longer, then climbs harder.
@@ -583,6 +584,14 @@ function drawZones(){ // Dev overlay: the stronger the colour, the faster the sc
  g.stroke();g.restore();
  g.beginPath();for(const q of still)g.rect(q.x,q.y,q.w,q.h);g.fillStyle='rgba(70,183,201,.35)';g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([8,6]);g.stroke();g.setLineDash([]);
 }
+// The top right buttons stay hidden until the mouse comes within the menu gap of them. Touch screens can't hover, so there they always show.
+const hovers=matchMedia('(hover:hover)');let pointer=null,touched=false;
+function peek(){
+ const n=$('menus').getBoundingClientRect(),m=zone.menu,near=pointer&&pointer.x>=n.left-m&&pointer.y<=n.bottom+m;
+ $('menus').classList.toggle('away',!(near||touched||!hovers.matches||menu&&!low()||performance.now()<4000));
+}
+for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{touched=e.pointerType==='touch';pointer=touched?null:{x:e.clientX,y:e.clientY};peek()},true);
+document.documentElement.addEventListener('pointerleave',()=>{pointer=null;peek()});
 let mouse=null,edgeT=0; // where the mouse rests over the garden, and how long it has been near an edge
 function edgeScroll(dt){
  if(!mouse||drag&&!drag.paint){edgeT=0;return}
@@ -650,7 +659,7 @@ function frame(ms){
  const real=(ms-last)/1000,dt=Math.min(.1,real);last=ms;if(real>0)fps+=(1/real-fps)*.05;
  if(!paused)for(let i=0;i<speed;i++)step(dt);
  fx.forEach(f=>f.t+=dt);fx=fx.filter(f=>f.t<1.4);
- if((uiT+=dt)>.4){uiT=0;ui()}if((saveT+=dt)>5){saveT=0;save()}
+ if((uiT+=dt)>.4){uiT=0;ui();peek()}if((saveT+=dt)>5){saveT=0;save()}
  edgeScroll(dt);render(ms/1000);requestAnimationFrame(frame);
 }
 // Gardens saved before the size was adjustable go in the middle of a standard bed. [columns, rows, left, top] of each version.
