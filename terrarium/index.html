@@ -416,6 +416,19 @@ glows.frustumCulled=false;glows.count=0;world.add(glows);
 const tint=new THREE.Color();
 function glow(x,y,z,size,colour,power){if(glows.count>=256)return;M.makeScale(size,1,size).setPosition(x,y,z);glows.setMatrixAt(glows.count,M);glows.setColorAt(glows.count++,tint.set(colour).multiplyScalar(power))}
 
+// The box round the tile under the mouse: four bars and a red fill, in the scene so that objects in front cover it
+const mark=new THREE.Group(),markLine=new THREE.MeshBasicMaterial(),bars=[0,1,2,3].map(()=>new THREE.Mesh(SHAPES.box,markLine));
+const markFill=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#e02034',transparent:true,opacity:.45,depthWrite:false}));
+mark.add(...bars,markFill);mark.visible=false;world.add(mark);
+function showMark(spot,bad){
+ mark.visible=!!spot;if(!spot)return;
+ const[x,y]=cursor,w=Math.max(.03,2.5/(T*cam.z)),r=.47-w/2; // lines stay about 2.5 pixels wide at any zoom
+ const h=Math.max(...[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>{const t=at(x+a,y+b);return t?GROUND[t.t][1]:-1})); // level with the highest neighbour, so banks don't hide an edge
+ mark.position.set(cx(x)/T,h+.012,cy(y)/T);markLine.color.set(bad?'#ff2f45':'#ffffff');markFill.visible=!!bad;
+ bars.forEach((b,i)=>{const s=i%2?1:-1;if(i<2){b.position.set(0,0,s*r);b.scale.set(r*2+w,.01,w)}else{b.position.set(s*r,0,0);b.scale.set(w,.01,r*2-w)}});
+ markFill.scale.setScalar(r*2);
+}
+
 const tiles3=new THREE.InstancedMesh(SHAPES.box,new THREE.MeshLambertMaterial(),SIZE.max[0]*SIZE.max[1]);
 tiles3.frustumCulled=false;tiles3.receiveShadow=true;tiles3.count=0;world.add(tiles3);
 function paintBed(){ // recolours and raises every tile; cheap enough to redo after any change
@@ -486,17 +499,12 @@ function render(t){
  }
  const bad=cursor&&refusal(...cursor),spot=cursor&&at(...cursor);
  if(spot&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
+ showMark(spot,bad);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
  gl.render(world,eye);
 
- // flat layer on top: tile highlight, words and Dev overlays
+ // flat layer on top: words and Dev overlays
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,a.w,a.h);
- if(spot){
-  const h=GROUND[spot.t][1],x=GX+cursor[0]*T,y=GY+cursor[1]*T,i=3;g.beginPath();
-  for(const[u,v]of[[i,i],[T-i,i],[T-i,T-i],[i,T-i]]){const c=project(x+u,y+v,h);g.lineTo(c.x,c.y)}g.closePath();
-  if(bad){g.fillStyle='rgba(224,32,52,.45)';g.fill()}
-  g.lineJoin='round';g.strokeStyle=bad?'#ff2f45':'#fff';g.lineWidth=2.5;g.stroke();
- }
  g.textAlign='center';g.lineJoin='round';
  const words=(s,x,y,c)=>{g.lineWidth=4;g.strokeStyle='#1d3a2a';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y)};
  g.font=`800 ${Math.max(17,20*cam.z)}px Nunito,sans-serif`;
