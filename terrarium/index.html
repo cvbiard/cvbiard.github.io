@@ -564,10 +564,12 @@ function quiet(){ // areas round the menus that never scroll, each reaching the 
  if(menu){const p=$('panel').getBoundingClientRect();all.push(box(p.left-m,p.top-m,w,p.bottom+m))}
  return all;
 }
+// Scroll speed by depth into a zone: 0 where it starts, 1 at the screen edge. A bigger CURVE stays gentle for longer, then climbs harder.
+const CURVE=3,curve=d=>(Math.exp(CURVE*d)-1)/(Math.exp(CURVE)-1);
 function drawZones(){ // Dev overlay: the stronger the colour, the faster the scroll
  const[w,h]=view(),{zx,zy,zt}=zones(),still=quiet();g.setTransform(dpr,0,0,dpr,0,0);
  g.save();for(const q of still){g.beginPath();g.rect(0,0,w,h);g.rect(q.x,q.y,q.w,q.h);g.clip('evenodd')}
- const strip=(x,y,sw,sh,x0,y0,x1,y1)=>{if(sw<=0||sh<=0)return;const f=g.createLinearGradient(x0,y0,x1,y1);f.addColorStop(0,'rgba(255,214,64,.6)');f.addColorStop(1,'rgba(255,214,64,.08)');g.fillStyle=f;g.fillRect(x,y,sw,sh)};
+ const strip=(x,y,sw,sh,x0,y0,x1,y1)=>{if(sw<=0||sh<=0)return;const f=g.createLinearGradient(x0,y0,x1,y1);for(let i=0;i<=8;i++)f.addColorStop(i/8,`rgba(255,214,64,${.08+.57*curve(1-i/8)})`);g.fillStyle=f;g.fillRect(x,y,sw,sh)};
  strip(0,0,zx,h,0,0,zx,0);strip(w-zx,0,zx,h,w,0,w-zx,0);strip(0,0,w,zt,0,0,0,zt);strip(0,h-zy,w,zy,0,h,0,h-zy);
  g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([8,6]);g.beginPath();
  if(zx>0)for(const x of[zx,w-zx]){g.moveTo(x,0);g.lineTo(x,h)}
@@ -578,7 +580,7 @@ function drawZones(){ // Dev overlay: the stronger the colour, the faster the sc
 let mouse=null,edgeT=0; // where the mouse rests over the garden, and how long it has been near an edge
 function edgeScroll(dt){
  if(!mouse||drag&&!drag.paint){edgeT=0;return}
- const[w,h]=view(),near=(d,z)=>Math.min(1,Math.max(0,1-d/z)); // 0 where the zone starts, rising evenly to 1 at the edge
+ const[w,h]=view(),near=(d,z)=>z>0?curve(Math.min(1,Math.max(0,1-d/z))):0;
  if(quiet().some(q=>mouse.x>=q.x&&mouse.x<=q.x+q.w&&mouse.y>=q.y&&mouse.y<=q.y+q.h)){edgeT=0;return}
  const{zx,zy,zt}=zones();
  const px=near(w-mouse.x,zx)-near(mouse.x,zx),py=near(h-mouse.y,zy)-near(mouse.y,zt);if(!px&&!py){edgeT=0;return}
