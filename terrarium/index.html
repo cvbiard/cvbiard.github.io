@@ -37,8 +37,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #bar{bottom:14px;justify-content:center}
 #tools{display:flex;gap:6px;background:var(--paper);padding:7px;border-radius:18px;box-shadow:var(--lift)}
 #tools button{border-color:transparent}
-#tools button[data-item]{padding:2px 6px;display:flex;align-items:center;gap:6px}
-#tools img{width:38px;height:38px}
+#held{position:fixed;left:0;top:0;width:34px;height:34px;box-sizing:border-box;padding:3px;border-radius:50%;background:var(--paper);box-shadow:0 2px 5px rgba(20,40,20,.4);pointer-events:none}#held[hidden]{display:none}
 #tools [data-menu]{position:relative;display:flex;align-items:center;gap:6px}#tools svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #panel{position:fixed;z-index:2;top:92px;right:12px;width:360px;max-height:calc(100% - 184px);background:var(--paper);border-radius:20px;box-shadow:var(--lift);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
@@ -71,11 +70,12 @@ li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf
 @media(max-width:700px){
  #menus button{width:56px;min-height:52px}#menus{gap:5px}#top{gap:6px;left:8px;right:8px}#purse{padding:8px 10px 6px;font-size:13px}#coins{font-size:18px}
  #panel{top:auto;left:8px;right:8px;bottom:84px;width:auto;max-height:min(56%,calc(100% - 184px))}
- #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools button[data-item]{padding:2px 4px}#tools button[data-item] span{display:none}#tools [data-menu]{display:grid;justify-items:center;gap:0;padding:3px 8px;font-size:13px}
+ #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools [data-menu]{display:grid;justify-items:center;gap:0;padding:3px 8px;font-size:13px}
 }
 </style></head><body>
 <h1>Bug terrarium</h1>
 <canvas id="scene" aria-hidden="true"></canvas>
+<img id="held" alt="" hidden>
 <canvas id="game" tabindex="0" role="application" aria-label="Garden. Arrow keys move the cursor, Enter uses the selected tool, plus and minus zoom."></canvas>
 <div id="top"><div id="purse"><span id="coins"></span><span id="clock"></span></div>
 <nav id="menus" aria-label="Menus">
@@ -121,7 +121,6 @@ const BUGS={
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 let S,tool={cat:'hand',id:''},menu='',shopTab='terrain',sel='',speed=1,paused=false,sure=false,cursor=null,dirty=true,spots=[],fx=[]; // dirty repaints the whole bed, spots only the tiles around a change
-let recent=[['plant','clover']]; // quick slots in the toolbar
 const dev={money:false,freeze:false,reveal:false,info:false,zones:false},cam={x:0,y:0,z:1,auto:true};
 function fresh(){
  const tiles=[],ox=(COLS-12)>>1,oy=(ROWS-9)>>1;
@@ -565,7 +564,7 @@ function ui(){
  $('clock').textContent=`Day ${1+(S.time/DAY|0)}, ${paused?'paused':night()?'night':'daytime'}`;
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
- put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}${c==='gear'?'':', '+price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
+ put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'));showHeld();
  $('panel').hidden=!menu;$('panel').className=low()?'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
@@ -604,7 +603,7 @@ document.addEventListener('click',e=>{
  if(b.id==='close'){open('');return cv.focus({preventScroll:true})}
  if(d.shop)shopTab=d.shop;
  if(d.item&&tool.id===d.item)tool={cat:'hand',id:''};
- else if(d.item){tool={cat:d.cat,id:d.item};if(!recent.some(r=>r[1]===d.item))recent=[[d.cat,d.item],...recent].slice(0,2);if(innerWidth<=700&&low())menu=''}
+ else if(d.item){tool={cat:d.cat,id:d.item};if(innerWidth<=700&&low())menu=''}
  if(d.sell)sell(d.sell,d.all);
  if(d.speed)speed=speed===10&&d.speed==='10'?1:+d.speed;
  if(d.dev)dev[d.dev]=!dev[d.dev];
@@ -728,6 +727,17 @@ cv.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr&&sweep(dr.x,dr.y);if(!(took&&tool.cat==='hand'))use(...cursor)}
  if(e.key==='+'||e.key==='=')zoom(1.2);if(e.key==='-')zoom(1/1.2);
 });
+// The held tool or item rides at the top right of the mouse. Touch has no mouse, so there it sits above the toolbar.
+let hand=null;
+function showHeld(){
+ const el=$('held'),touch=hand?.touch??!hovers.matches;el.hidden=!tool.id||!hand?.over&&!touch||touch&&!!menu;if(el.hidden)return;
+ const src=icon(tool.id,'');if(el.getAttribute('src')!==src)el.src=src;
+ let x,y;if(touch){const b=$('tools').getBoundingClientRect();x=b.right-40;y=b.top-42}
+ else{x=hand.x+12;y=hand.y-42;if(x+34>innerWidth)x=hand.x-46;if(y<0)y=hand.y+16}
+ el.style.transform=`translate(${x}px,${y}px)`;
+}
+for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{hand={x:e.clientX,y:e.clientY,over:e.target===cv,touch:e.pointerType==='touch'};showHeld()});
+document.documentElement.addEventListener('pointerleave',e=>{if(hand&&e.pointerType==='mouse'){hand.over=false;showHeld()}});
 // The menus above the toolbar close once the mouse has been on them and leaves by the top or a side.
 // Leaving downwards keeps them open, so the toolbar stays in reach.
 let onMenu=false,menuBox='';
