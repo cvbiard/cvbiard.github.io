@@ -51,6 +51,7 @@ p{margin:0}.note{font-size:14px}
 .bug img{width:60px;height:60px}
 .bug h3{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bug h3 span{font:800 14px Nunito,sans-serif;color:var(--leaf)}
+.size{margin-top:8px;align-items:center}.size label{display:flex;align-items:center;gap:6px;font-weight:700}.size input{width:4.2em;min-height:40px;padding:4px 8px;font:inherit;color:inherit;background:#fff;border:2px solid #b9a980;border-radius:10px}.size input:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
 .bug .row{margin-top:6px}.bug button{font-size:14px;padding:6px 8px}
 ul{list-style:none;margin:2px 0 4px;padding:0}
 li{display:flex;justify-content:space-between;gap:10px}
@@ -78,7 +79,11 @@ li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf
 <div id="bar"><div id="tools" role="group" aria-label="Tools"></div></div>
 <script>{
 // ---------- Game data: tweak numbers here ----------
-const COLS=27,ROWS=16,T=64,EDGE=128,W=COLS*T+EDGE*2,H=ROWS*T+EDGE*2,GX=EDGE,GY=EDGE,DAY=150,STAY=140,KEY='bug-terrarium-v1',MAX=3;
+const SIZE={cols:36,rows:21,min:[12,9],max:[80,50]},SIZES={Small:[20,12],Standard:[36,21],Large:[54,32],Huge:[80,50]}; // garden size in tiles
+const T=64,EDGE=128,GX=EDGE,GY=EDGE,DAY=150,KEY='bug-terrarium-v1',MAX=3;
+let COLS,ROWS,W,H,STAY; // set by setSize; bigger gardens give visitors longer to look round
+function setSize(cols,rows){COLS=cols;ROWS=rows;W=COLS*T+EDGE*2;H=ROWS*T+EDGE*2;STAY=Math.max(120,Math.round(90+COLS*2.5))}
+setSize(SIZE.cols,SIZE.rows);
 const TERRAIN={
  soil:{name:'Soil',cost:0},grass:{name:'Grass',cost:1},sand:{name:'Sand',cost:1},moss:{name:'Moss',cost:2},water:{name:'Water',cost:2}};
 const PLANTS={ // grow = seconds to ripen (faster near water)
@@ -105,13 +110,13 @@ let S,tool={cat:'hand',id:''},menu='',shopTab='terrain',sel='',speed=1,paused=fa
 let recent=[['terrain','grass'],['plant','clover']]; // quick slots in the toolbar
 const dev={money:false,freeze:false,reveal:false,info:false},cam={x:0,y:0,z:1,auto:true};
 function fresh(){
- const tiles=[];
+ const tiles=[],ox=(COLS-12)>>1,oy=(ROWS-9)>>1;
  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)tiles.push({t:'soil'});
- const set=(x,y,o)=>Object.assign(tiles[(y+4)*COLS+x+7],o);
+ const set=(x,y,o)=>Object.assign(tiles[(y+oy)*COLS+x+ox],o);
  [[2,2],[3,2],[4,2],[2,3],[3,3],[4,3],[5,3],[3,4],[4,4],[5,4]].forEach(p=>set(...p,{t:'grass'}));
  [[8,4],[9,4],[8,5],[9,5]].forEach(p=>set(...p,{t:'water'}));
  set(3,2,{p:'clover',g:.7});set(4,3,{p:'clover',g:.4});set(7,1,{d:'pebbles'});
- return{v:3,coins:80,tiles,basket:{},bugs:[],drops:[],seen:{},homed:{},cool:{},time:20,next:1,spawn:4,dew:15,won:false};
+ return{v:5,cols:COLS,rows:ROWS,coins:80,tiles,basket:{},bugs:[],drops:[],seen:{},homed:{},cool:{},time:20,next:1,spawn:4,dew:15,won:false};
 }
 const at=(x,y)=>x>=0&&y>=0&&x<COLS&&y<ROWS?S.tiles[y*COLS+x]:null;
 const night=()=>(S.time/DAY)%1>.62;
@@ -226,30 +231,46 @@ function step(dt){
 }
 
 // ---------- Player actions ----------
+function refusal(x,y){ // why the held item can't go here, or '' if it can
+ const t=at(x,y);if(!t)return'';
+ if(tool.cat==='terrain'){
+  if(t.t===tool.id)return'';
+  if(t.p&&!PLANTS[t.p].on.includes(tool.id))return`Remove the ${PLANTS[t.p].name.toLowerCase()} first`;
+  return t.d&&tool.id==='water'?'Remove the decoration first':'';
+ }
+ if(tool.cat!=='plant'&&tool.cat!=='deco')return'';
+ if(t.p||t.d)return'That spot is taken';
+ if(tool.cat==='deco')return t.t==='water'?'Decorations need dry ground':'';
+ const P=PLANTS[tool.id];return P.on.includes(t.t)?'':`${P.name} grows on ${P.on.join(' or ')}`;
+}
 function use(x,y,drag){
  const t=at(x,y);if(!t)return;
- const px=cx(x),py=cy(y),no=m=>{if(!drag)toast(m)},pay=c=>{if(dev.money)return true;if(S.coins<c){no(`You need ${c} coins for that`);return false}S.coins-=c;if(c)pop(px,py-20,'-'+c);return true};
+ const why=refusal(x,y),px=cx(x),py=cy(y),no=m=>{if(!drag)toast(m)},pay=c=>{if(dev.money)return true;if(S.coins<c){no(`You need ${c} coins for that`);return false}S.coins-=c;if(c)pop(px,py-20,'-'+c);return true};
  if(tool.cat==='hand'){
   if(t.p&&t.g>=1){S.basket[t.p]=(S.basket[t.p]||0)+1;t.g=.35;pop(px,py-30,'+1 '+PLANTS[t.p].name)}
   else if(t.p&&!drag)pop(px,py-30,Math.floor(t.g*100)+'% grown');
  }else if(tool.cat==='terrain'){
   if(t.t===tool.id)return;
-  if(t.p&&!PLANTS[t.p].on.includes(tool.id))return no(`Remove the ${PLANTS[t.p].name.toLowerCase()} first`);
-  if(t.d&&tool.id==='water')return no('Remove the decoration first');
+  if(why)return no(why);
   if(pay(TERRAIN[tool.id].cost)){t.t=tool.id;spots.push([x,y])}
  }else if(tool.cat==='remove'){
   if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
  }else{
-  if(t.p||t.d)return no('That spot is taken');
-  if(tool.cat==='plant'){const P=PLANTS[tool.id];if(!P.on.includes(t.t))return no(`${P.name} grows on ${P.on.join(' or ')}`);if(pay(P.cost)){t.p=tool.id;t.g=0}}
-  else{if(t.t==='water')return no('Decorations need dry ground');if(pay(DECOS[tool.id].cost))t.d=tool.id}
+  if(why)return no(why);
+  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=0}}
+  else if(pay(DECOS[tool.id].cost))t.d=tool.id
  }
  ui();save();
 }
+function sweep(px,py){ // picks up dewdrops and treasures near a point, whatever tool is held
+ const r=Math.max(26,22/cam.z),got=S.drops.filter(d=>Math.hypot(d.x-px,d.y-py)<r);if(!got.length)return false;
+ S.drops=S.drops.filter(d=>!got.includes(d));
+ for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+GOODS[d.id].name)}
+ ui();save();return true;
+}
 function press(px,py){ // hand tool: drops first, then bugs, then tiles
+ if(sweep(px,py))return true;
  if(tool.cat==='hand'){
-  const d=S.drops.findIndex(d=>Math.hypot(d.x-px,d.y-py)<Math.max(26,22/cam.z));
-  if(d>=0){const g=S.drops.splice(d,1)[0];if(g.id==='dew'){S.coins+=2;pop(g.x,g.y-14,'+2 coins')}else{S.basket[g.id]=(S.basket[g.id]||0)+1;pop(g.x,g.y-14,'+1 '+GOODS[g.id].name)}ui();save();return true}
   const b=S.bugs.find(b=>Math.hypot(b.x-px,b.y-(BUGS[b.sp].fly?44:14)-py)<Math.max(30,24/cam.z));
   if(b){sel=b.sp;menu='journal';fx.push({x:b.x,y:b.y-44,heart:1,t:0});ui();$('bug-'+sel)?.scrollIntoView({block:'nearest'});return true}
  }
@@ -260,7 +281,8 @@ function sell(id,all){const n=all?S.basket[id]:1;if(!S.basket[id])return;S.baske
 
 // ---------- Drawing ----------
 // The view is a camera over a world made of two cached layers: scenery and garden bed.
-const cv=$('game'),g=cv.getContext('2d'),scenery=document.createElement('canvas'),bed=document.createElement('canvas'),RES=2,PAD=8;
+const cv=$('game'),g=cv.getContext('2d'),scenery=document.createElement('canvas'),bed=document.createElement('canvas'),FINE=2,PAD=8;
+let RES=1.5; // layer resolution: lower for big gardens, in eighths so tiles land on whole pixels
 let dpr=1;
 const hash=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s)};
 const oval=(c,x,y,rx,ry,f,r=0)=>{c.fillStyle=f;c.beginPath();c.ellipse(x,y,rx,ry,r,0,7);c.fill()};
@@ -306,10 +328,10 @@ function bush(c,x,y,s,f){
 }
 function flower(c,x,y,f){line(c,[[x,y],[x,y-13]],'#3b7d35',2.5);for(let k=0;k<5;k++)oval(c,x+Math.cos(k*1.257)*4.5,y-16+Math.sin(k*1.257)*4.5,3.6,3.6,f);oval(c,x,y-16,3,3,'#ffd14a')}
 function paintScenery(){
- scenery.width=W*RES;scenery.height=H*RES;const c=scenery.getContext('2d');c.scale(RES,RES);
+ RES=Math.min(1.5,Math.floor(Math.sqrt(16e6/(W*H))*8)/8);scenery.width=W*RES;scenery.height=H*RES;const c=scenery.getContext('2d');c.scale(RES,RES);
  c.fillStyle='#69a94d';c.fillRect(0,0,W,H);
  for(let x=0;x<W;x+=128){c.fillStyle='#72b254';c.fillRect(x,0,64,H)}
- for(let i=0;i<1500;i++){const x=hash(i,1)*W,y=hash(i,2)*H;line(c,[[x-3,y-6],[x,y],[x+4,y-7]],i%2?'#549440':'#8cc968',2.2)}
+ for(let i=0;i<W*H/1780;i++){const x=hash(i,1)*W,y=hash(i,2)*H;line(c,[[x-3,y-6],[x,y],[x+4,y-7]],i%2?'#549440':'#8cc968',2.2)}
  // picket fence along the back
  c.fillStyle='rgba(20,50,20,.22)';c.fillRect(0,84,W,9);
  c.fillStyle='#dcd3bd';c.fillRect(0,46,W,8);c.fillRect(0,68,W,8);
@@ -321,13 +343,15 @@ function paintScenery(){
  for(let y=GY+6;y<GY+ROWS*T;y+=26){stone(GX-16,y,n++);stone(GX+COLS*T+16,y,n++)}
  for(let x=GX-8;x<=GX+COLS*T+10;x+=30)stone(x,GY+ROWS*T+13,n++);
  const petals=['#ff8fb4','#ffffff','#c99bff','#ff7a5c'];
- for(let i=0;i<110;i++){const s=i%4,u=hash(i,6),v=hash(i,7);
+ for(let i=0;i<(W+H)/24;i++){const s=i%4,u=hash(i,6),v=hash(i,7);
   if(s===0)flower(c,14+v*70,150+u*(H-190),petals[i%3]);else if(s===1)flower(c,W-14-v*70,150+u*(H-190),petals[(i+1)%4]);else flower(c,20+u*(W-40),H-62+v*52,petals[(i>>2)%4])}
- tree(c,70,176,1.15,'#3f8440','#63ab50');tree(c,W-74,190,1.2,'#357a45','#58a35a');
- bush(c,58,330,1.1,'#ff9fc0');bush(c,W-56,372,1.15);bush(c,50,540,1);bush(c,W-60,560,1.1,'#fff');
- tree(c,58,790,1,'#4a8d3c','#74b856');tree(c,W-64,830,1.05,'#4a8d3c','#74b856');bush(c,56,980,1.15,'#fff');bush(c,W-54,1010,1.2,'#ff8d6b');
- tree(c,66,H-16,1.1,'#357a45','#58a35a');tree(c,W-66,H-20,1.05,'#3f8440','#63ab50');
- bush(c,260,H-18,1.1);bush(c,W/2-240,H-12,1.05,'#ff9fc0');bush(c,W/2+110,H-14,1.1,'#d6a6ff');bush(c,W-330,H-16,1.1);
+ const green=[['#3f8440','#63ab50'],['#357a45','#58a35a'],['#4a8d3c','#74b856']],bloom=['#ff9fc0','','#fff','#ff8d6b','#d6a6ff'];
+ for(let y=176,i=0;y<H-150;y+=[154,210,250][i%3],i++){
+  if(i%3===0){tree(c,56+hash(i,8)*14,y,1+hash(i,9)*.15,...green[i/3%3]);tree(c,W-74+hash(i,10)*12,y+14,1.05+hash(i,11)*.15,...green[(i/3+1)%3])}
+  else{bush(c,50+hash(i,8)*8,y,1+hash(i,9)*.15,bloom[i%5]);bush(c,W-60+hash(i,10)*8,y+30,1.05+hash(i,11)*.15,bloom[(i+2)%5])}
+ }
+ for(let x=260,i=0;x<W-200;x+=420+hash(i,12)*160,i++)bush(c,x,H-12-hash(i,13)*6,1.05+hash(i,14)*.1,bloom[(i+1)%5]);
+ tree(c,66,H-16,1.1,...green[1]);tree(c,W-66,H-20,1.05,...green[0]);
 }
 const stemLeaf=(c,x,y,a,l,f)=>{c.save();c.translate(x,y);c.rotate(a);oval(c,l/2,0,l/2,l/4,f);c.restore()};
 const PLANT_ART={
@@ -339,7 +363,7 @@ const PLANT_ART={
 const sprites={}; // each plant is drawn once per growth step, then reused
 function sprite(id,n){
  const key=id+n;if(sprites[key])return sprites[key];
- const e=sprites[key]=document.createElement('canvas'),c=e.getContext('2d'),gr=n/16;e.width=e.height=96*RES;c.scale(RES,RES);c.translate(48,84);
+ const e=sprites[key]=document.createElement('canvas'),c=e.getContext('2d'),gr=n/16;e.width=e.height=96*FINE;c.scale(FINE,FINE);c.translate(48,84);
  if(id!=='reed')oval(c,2,1,8+12*gr,4+2*gr,'rgba(30,20,10,.22)');
  if(gr<.15){line(c,[[0,0],[0,-8]],'#3fa04c',3);stemLeaf(c,0,-8,-.5,9,'#6cc05a');stemLeaf(c,0,-8,Math.PI+.5,9,'#6cc05a')}else PLANT_ART[id](c,.35+.65*gr,gr>=1);
  return e;
@@ -378,16 +402,19 @@ function render(t){
  if(dirty)paintBed();else spots.forEach(p=>paintBed(p));spots=[];
  const k=dpr*cam.z;g.setTransform(k,0,0,k,-cam.x*k,-cam.y*k);
  g.drawImage(scenery,0,0,W,H);g.drawImage(bed,GX-PAD,GY-PAD,COLS*T+PAD*2,ROWS*T+PAD*2);
- if(cursor){const[x,y]=cursor;g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.roundRect(GX+x*T+2,GY+y*T+2,T-4,T-4,12);g.stroke();
-  const q=at(x,y);if(tool.id&&tool.cat!=='terrain'&&!q.p&&!q.d){g.globalAlpha=.55;tool.cat==='plant'?plant(g,tool.id,cx(x),cy(y)+18,1,0):deco(g,tool.id,cx(x),cy(y)+18);g.globalAlpha=1}}
+ if(cursor){const[x,y]=cursor,q=at(x,y),bad=refusal(x,y);
+  g.beginPath();g.roundRect(GX+x*T+2,GY+y*T+2,T-4,T-4,12);if(bad){g.fillStyle='rgba(224,32,52,.45)';g.fill()}
+  g.strokeStyle=bad?'#ff2f45':'#fff';g.lineWidth=Math.max(3,2.5/cam.z);g.stroke();
+  if(tool.id&&tool.cat!=='terrain'&&!q.p&&!q.d){g.globalAlpha=.55;tool.cat==='plant'?plant(g,tool.id,cx(x),cy(y)+18,1,0):deco(g,tool.id,cx(x),cy(y)+18);g.globalAlpha=1}}
  const list=[];
- S.tiles.forEach((q,i)=>{const x=cx(i%COLS),y=cy(i/COLS|0)+18;if(q.p)list.push([y,()=>plant(g,q.p,x,y,q.g,t)]);if(q.d)list.push([y,()=>deco(g,q.d,x,y)])});
+ const[vw,vh]=view(),[x0,y0]=tileOf(cam.x-T,cam.y-T),[x1,y1]=tileOf(cam.x+vw/cam.z+T,cam.y+vh/cam.z+T*2);
+ for(let r=y0;r<=y1;r++)for(let k=x0;k<=x1;k++){const q=S.tiles[r*COLS+k],x=cx(k),y=cy(r)+18;if(q.p)list.push([y,()=>plant(g,q.p,x,y,q.g,t)]);if(q.d)list.push([y,()=>deco(g,q.d,x,y)])}
  S.drops.forEach(d=>list.push([d.y,()=>{g.save();g.translate(d.x,d.y);oval(g,1,10,9,3,'rgba(20,20,10,.25)');if(!calm.matches)g.translate(0,Math.sin(t*3+d.x)*2);GOOD_ART[d.id](g);g.restore()}]));
  S.bugs.forEach(b=>list.push([b.y+(BUGS[b.sp].fly?30:0),()=>drawBug(g,b,t)]));
  list.sort((a,b)=>a[0]-b[0]).forEach(o=>o[1]());
  const p=(S.time/DAY)%1,n=Math.max(0,Math.min(1,(p-.56)/.08))*Math.min(1,(1-p)/.06);
  // drifting cloud shadows by day, tint and lights by night
- if(n<1&&!calm.matches){g.globalAlpha=.09*(1-n);for(const[o,y,s]of[[0,300,1],[900,760,1.300]]){const x=(t*14+o)%(W+700)-350;g.fillStyle='#12351c';g.beginPath();g.ellipse(x,y,210*s,80*s,0,0,7);g.ellipse(x+130*s,y+34*s,150*s,62*s,0,0,7);g.fill()}g.globalAlpha=1}
+ if(n<1&&!calm.matches){g.globalAlpha=.09*(1-n);for(let i=0;i<W*H/2e6;i++){const s=1+i%2*.3,y=(300+i*460)%H,x=(t*14+i*900)%(W+700)-350;g.fillStyle='#12351c';g.beginPath();g.ellipse(x,y,210*s,80*s,0,0,7);g.ellipse(x+130*s,y+34*s,150*s,62*s,0,0,7);g.fill()}g.globalAlpha=1}
  if(n>0){g.fillStyle=`rgba(16,24,78,${.52*n})`;g.fillRect(0,0,W,H);g.globalCompositeOperation='lighter';
   const lamp=(x,y,r,c)=>{const f=g.createRadialGradient(x,y,2,x,y,r);f.addColorStop(0,`rgba(${c},${.6*n})`);f.addColorStop(1,`rgba(${c},0)`);g.fillStyle=f;g.fillRect(x-r,y-r,r*2,r*2)};
   S.tiles.forEach((q,i)=>{if(q.d==='lantern')lamp(cx(i%COLS),cy(i/COLS|0)-6,130,'255,190,90')});
@@ -443,6 +470,8 @@ const VIEWS={
  dev(){
   return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"',night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
   <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
+  <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
+  <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
   <div class="field"><span>Creatures</span></div>${Object.entries(BUGS).map(([k,B])=>`<div class="bug"><img alt="" src="${icon(k,'home')}"><div><h3>${B.name}</h3><div class="row">${btn('v-'+k,`data-summon="${k}"`,'Summon visitor')}${btn('r-'+k,`data-resident="${k}"`,'Spawn resident')}</div></div></div>`).join('')}`;
  }};
 function ui(){
@@ -451,15 +480,31 @@ function ui(){
  $('badge').textContent=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
  put($('tools'),btn('t-hand','data-tool="hand"','Collect',tool.cat==='hand')+btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
- $('panel').hidden=!menu;if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]())}
+ $('panel').hidden=!menu;if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}}
 }
-function open(m){menu=m;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
+function open(m){menu=m;want={cols:COLS,rows:ROWS};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
  const r=document.documentElement,no=()=>toast('Full screen isn’t available here');
  try{const p=isFull()?(document.exitFullscreen||document.webkitExitFullscreen).call(document):(r.requestFullscreen||r.webkitRequestFullscreen).call(r);p?.catch?.(no)}catch{no()}
 }
+let want={cols:COLS,rows:ROWS},cut=0; // size typed in the Dev menu, and how many used tiles it would remove
+// Moves a garden, centred, into a bed of another size. left and top are where its old bed began.
+function refit(o,cols,rows,left,top,C,R){
+ const ox=Math.trunc((C-cols)/2),oy=Math.trunc((R-rows)/2),keep=(v,n)=>Math.max(GX+8,Math.min(GX+n*T-8,v)),move=d=>({...d,x:keep(d.x-left+GX+ox*T,C),y:keep(d.y-top+GY+oy*T,R)});
+ let lost=0;const tiles=Array.from({length:C*R},()=>({t:'soil'}));
+ o.tiles.forEach((t,i)=>{const x=i%cols+ox,y=(i/cols|0)+oy;if(x>=0&&y>=0&&x<C&&y<R)tiles[y*C+x]=t;else if(t.p||t.d||t.t!=='soil')lost++});
+ return{lost,o:{...o,v:5,cols:C,rows:R,tiles,bugs:o.bugs.filter(b=>b.state!=='leave').map(b=>({...move(b),path:[],meal:null})),drops:o.drops.map(move)}};
+}
+function resize(cols,rows,force){
+ const fix=(v,i,now)=>Math.max(SIZE.min[i],Math.min(SIZE.max[i],Math.round(+v)||now));cols=fix(cols,0,COLS);rows=fix(rows,1,ROWS);
+ const same=want.cols===cols&&want.rows===rows;want={cols,rows};if(cols===COLS&&rows===ROWS){cut=0;return}
+ const n=refit(S,COLS,ROWS,GX,GY,cols,rows);
+ if(n.lost&&!force&&!(cut&&same)){cut=n.lost;return} // ask before removing anything the player made
+ cut=0;S=n.o;setSize(cols,rows);fx=[];cursor=null;spots=[];dirty=true;paintScenery();home();save();toast(`The garden is now ${cols} × ${rows} tiles`);
+}
 const ACTS={
+ resize(){resize(want.cols,want.rows)},
  sellall(){Object.keys(S.basket).forEach(k=>sell(k,true))},pause(){paused=!paused},full:toggleFull,
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
  reset(){if(sure){S=fresh();fx=[];sel='';sure=false;dirty=true;home();save();toast('A fresh garden')}else{sure=true;setTimeout(()=>{sure=false;ui()},3500)}},
@@ -477,32 +522,49 @@ document.addEventListener('click',e=>{
  if(d.dev)dev[d.dev]=!dev[d.dev];
  if(d.summon)spawn(d.summon,true);
  if(d.resident)addResident(d.resident);
+ if(d.size)resize(...d.size.split(','));
  if(d.act)ACTS[d.act]();
  ui();
 });
+document.addEventListener('input',e=>{const k=e.target.id?.slice(2);if(k in want){want[k]=e.target.value;cut=0;ui()}});
+$('body').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input')){ACTS.resize();ui()}});
 for(const n of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(n,()=>ui());
 
 // ---------- Camera and input ----------
 const view=()=>[cv.clientWidth,cv.clientHeight],minZoom=()=>{const[w,h]=view();return Math.max(w/W,h/H)};
 function clampCam(){const[w,h]=view();cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),cam.z));cam.x=Math.max(0,Math.min(W-w/cam.z,cam.x));cam.y=Math.max(0,Math.min(H-h/cam.z,cam.y))}
 function zoom(f,sx,sy){const[w,h]=view();sx??=w/2;sy??=h/2;const wx=cam.x+sx/cam.z,wy=cam.y+sy/cam.z;cam.z*=f;cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),cam.z));cam.x=wx-sx/cam.z;cam.y=wy-sy/cam.z;clampCam()}
-function home(){const[w,h]=view();cam.z=minZoom();cam.x=(W-w/cam.z)/2;cam.y=(H-h/cam.z)/2;clampCam()}
+function home(){const[w,h]=view();cam.z=Math.max(minZoom(),w/(SIZE.cols*T+EDGE*2),h/(SIZE.rows*T+EDGE*2));cam.x=(W-w/cam.z)/2;cam.y=(H-h/cam.z)/2;clampCam()}
 const where=(px,py)=>{const x=cam.x+px/cam.z,y=cam.y+py/cam.z;return{x,y,tile:x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T?tileOf(x,y):null}};
 const fingers=new Map();let drag=null,pinch=0;
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+let mouse=null,edgeT=0; // where the mouse rests over the garden, and how long it has been near an edge
+function edgeScroll(dt){
+ if(!mouse||drag&&!drag.paint){edgeT=0;return}
+ const[w,h]=view(),push=(v,n)=>{const z=Math.min(90,n*.14),a=Math.min(1,Math.max(0,1-v/z)),b=Math.min(1,Math.max(0,1-(n-v)/z));return b*b-a*a};
+ const px=push(mouse.x,w),py=push(mouse.y,h);if(!px&&!py){edgeT=0;return}
+ if((edgeT+=dt)<.15)return; // a short pause, so crossing to a button doesn't nudge the view
+ const x=cam.x,y=cam.y;cam.x+=px*1100*dt/cam.z;cam.y+=py*1100*dt/cam.z;clampCam();if(cam.x===x&&cam.y===y)return;
+ const p=where(mouse.x,mouse.y);cursor=p.tile;sweep(p.x,p.y);if(drag?.moved)brush(p,true);
+}
+const track=e=>{mouse=e.pointerType==='mouse'?{x:e.clientX,y:e.clientY}:null};
+window.addEventListener('blur',()=>{mouse=null});
 function brush(p,quiet){if(p.tile&&p.tile+''!==drag.last){drag.last=p.tile+'';use(...p.tile,quiet)}}
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{
+ track(e);
  try{cv.setPointerCapture(e.pointerId)}catch{}
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(fingers.size===2){pinch=span();drag=null;cursor=null;return}
  if(fingers.size>2)return;
  drag={x:e.clientX,y:e.clientY,moved:false,paint:tool.cat==='terrain'&&!e.button,button:e.button,last:''};
- const p=where(e.clientX,e.clientY);cursor=p.tile;
+ const p=where(e.clientX,e.clientY);cursor=p.tile;drag.took=sweep(p.x,p.y);
  if(drag.paint&&e.pointerType==='mouse')brush(p); // touch waits, in case a second finger lands
 });
 cv.addEventListener('pointermove',e=>{
+ track(e);
  const f=fingers.get(e.pointerId),p=where(e.clientX,e.clientY);
+ if(!f||drag?.paint)sweep(p.x,p.y);
  if(!f){cursor=p.tile;return}
  const dx=e.clientX-f.x,dy=e.clientY-f.y;f.x=e.clientX;f.y=e.clientY;
  if(fingers.size===2&&pinch){const n=span();cam.x-=(n.x-pinch.x)/cam.z;cam.y-=(n.y-pinch.y)/cam.z;zoom(n.d/pinch.d,n.x,n.y);pinch=n;return}
@@ -514,16 +576,16 @@ cv.addEventListener('pointermove',e=>{
 function lift(e){
  if(!fingers.delete(e.pointerId))return;
  if(fingers.size<2)pinch=0;
- if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint)brush(p);else if(!press(p.x,p.y)&&p.tile)use(...p.tile)}
+ if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint)brush(p);else if(!(drag.took&&tool.cat==='hand')&&!(tool.cat==='hand'&&press(p.x,p.y))&&p.tile)use(...p.tile)}
  if(!fingers.size)drag=null;
  if(e.pointerType!=='mouse')cursor=null;
 }
 cv.addEventListener('pointerup',lift);cv.addEventListener('pointercancel',lift);
-cv.addEventListener('pointerleave',()=>{if(!fingers.size)cursor=null});
+cv.addEventListener('pointerleave',()=>{mouse=null;if(!fingers.size)cursor=null});
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*(e.ctrlKey?.01:.003)),e.clientX,e.clientY)},{passive:false});
 cv.addEventListener('keydown',e=>{
  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
- if(d){e.preventDefault();const[x,y]=cursor||[COLS/2-1,ROWS/2-1],[w,h]=view(),m=T*1.5;cursor=[Math.max(0,Math.min(COLS-1,x+d[0])),Math.max(0,Math.min(ROWS-1,y+d[1]))];
+ if(d){e.preventDefault();mouse=null;const[x,y]=cursor||[COLS/2-1,ROWS/2-1],[w,h]=view(),m=T*1.5;cursor=[Math.max(0,Math.min(COLS-1,x+d[0])),Math.max(0,Math.min(ROWS-1,y+d[1]))];
   const px=cx(cursor[0]),py=cy(cursor[1]);cam.x=Math.min(px-m,Math.max(px+m-w/cam.z,cam.x));cam.y=Math.min(py-m*1.5,Math.max(py+m*1.5-h/cam.z,cam.y));clampCam()}
  if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+'');if(!(tool.cat==='hand'&&dr&&press(dr.x,dr.y)))use(...cursor)}
  if(e.key==='+'||e.key==='=')zoom(1.2);if(e.key==='-')zoom(1/1.2);
@@ -542,26 +604,23 @@ function frame(ms){
  if(!paused)for(let i=0;i<speed;i++)step(dt);
  fx.forEach(f=>f.t+=dt);fx=fx.filter(f=>f.t<1.4);
  if((uiT+=dt)>.4){uiT=0;ui()}if((saveT+=dt)>5){saveT=0;save()}
- render(ms/1000);requestAnimationFrame(frame);
+ edgeScroll(dt);render(ms/1000);requestAnimationFrame(frame);
 }
-// Earlier gardens were smaller: set them in the middle of today's bed. [columns, rows, left, top] of each version.
-const PAST={1:[12,8,32,110],2:[20,12,128,128]};
+// Gardens saved before the size was adjustable go in the middle of a standard bed. [columns, rows, left, top] of each version.
+const PAST={1:[12,8,32,110],2:[20,12,128,128],3:[27,16,128,128],4:[36,21,128,128]};
 function upgrade(o){
- if(o?.v===3)return o.tiles?.length===COLS*ROWS?o:null;
+ if(o?.v===5){const ok=(n,i)=>Number.isInteger(n)&&n>=SIZE.min[i]&&n<=SIZE.max[i];return ok(o.cols,0)&&ok(o.rows,1)&&o.tiles?.length===o.cols*o.rows?o:null}
  const past=PAST[o?.v];if(!past||o.tiles?.length!==past[0]*past[1])return null;
- const[cols,rows,left,top]=past,ox=(COLS-cols)>>1,oy=(ROWS-rows)>>1,mx=x=>x-left+GX+ox*T,my=y=>y-top+GY+oy*T;
- const tiles=Array.from({length:COLS*ROWS},()=>({t:'soil'}));o.tiles.forEach((t,i)=>tiles[((i/cols|0)+oy)*COLS+i%cols+ox]=t);
- const bugs=o.bugs.filter(b=>b.state!=='leave').map(b=>({...b,x:mx(b.x),y:my(b.y),path:[],meal:null}));
- return{...o,v:3,tiles,bugs,drops:o.drops.map(d=>({...d,x:mx(d.x),y:my(d.y)}))};
+ return refit(o,...past,COLS,ROWS).o;
 }
 function start(data){
  let old=data?.S;try{old=old||JSON.parse(localStorage.getItem(KEY))}catch{}
- S=upgrade(old)||fresh();paintScenery();
+ S=upgrade(old)||fresh();setSize(S.cols,S.rows);paintScenery();
  const ro=new ResizeObserver(()=>{fit();render(last/1000)});ro.observe(cv);fit();ui();requestAnimationFrame(frame);
 }
 addEventListener('pagehide',()=>S&&save());
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));
 hot?.ready?hot.ready(start):start(hot?.data??{});
 // Handy for tinkering in the console.
-window.terrarium={get state(){return S},cam,dev,step,use,where,setTool:(cat,id='')=>{tool={cat,id};ui()},ui};
+window.terrarium={get state(){return S},resize,cam,dev,step,use,refusal,where,setTool:(cat,id='')=>{tool={cat,id};ui()},ui};
 }</script></body></html>
