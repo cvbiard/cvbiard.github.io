@@ -1,0 +1,158 @@
+{
+  "_about": "Default values for the Bug terrarium. Change the numbers, names and lists, but keep the short ids (such as rolypoly) as they are. Lines starting with _ are notes that the game ignores.",
+
+  "garden": {
+    "_about": "The size is in tiles and applies to new gardens, from 12 by 9 up to 80 by 50.",
+    "wide": 36,
+    "tall": 21,
+    "startingCoins": 80,
+    "dayLengthSeconds": 150
+  },
+
+  "settings": {
+    "_about": "What the Settings and Dev menus start with. Changing one here replaces what a browser had saved for it.",
+    "celShading": true,
+    "daySpeed": 1,
+    "pickUpDistanceTiles": 1,
+    "edgeScrollSpeed": 1,
+    "edgeScrollZonePixels": { "sides": 90, "top": 180, "toolbarGap": 40, "menuGap": 40 },
+    "shrunkenMenuBarHitboxPixels": { "width": 200, "height": 28 }
+  },
+
+  "water": {
+    "_about": "A full meter lasts secondsToDry on a growing plant far from water. The two timesLonger values multiply that, and both apply to a grown plant near water. Meter amounts run from 0 to 1.",
+    "secondsToDry": 120,
+    "grownLastsTimesLonger": 4,
+    "nearWaterLastsTimesLonger": 2,
+    "nearWaterTiles": 2,
+    "nearWaterGrowthSpeed": 1.5,
+    "bucketFills": 0.25,
+    "overwateredUntil": 0.8,
+    "drySecondsBeforeShriveling": 60,
+    "shriveledSecondsBeforeDying": 60
+  },
+
+  "growing": {
+    "_about": "regrowsFrom is how grown a plant is after its crop is taken, from 0 to 1. fruitFallsAfterSeconds counts from when it is ripe.",
+    "regrowsFrom": 0.35,
+    "fruitFallsAfterSeconds": 30,
+    "ladybugResidentGrowthSpeed": 1.15
+  },
+
+  "trees": {
+    "_about": "size 1 is the original size, so 2.5 is 250%.",
+    "size": 2.5,
+    "secondsPerFruit": 45,
+    "mostFallenFruitPerTree": 3
+  },
+
+  "plants": {
+    "_about": "growsOn can list soil, grass, sand, moss and water.",
+    "clover":     { "name": "Clover",      "seedCost": 4,  "sellsFor": 3,  "growSeconds": 25,  "needsWater": true,  "growsOn": ["soil", "grass"] },
+    "strawberry": { "name": "Strawberry",  "seedCost": 8,  "sellsFor": 6,  "growSeconds": 40,  "needsWater": true,  "growsOn": ["soil", "grass"] },
+    "mushroom":   { "name": "Mushroom",    "seedCost": 10, "sellsFor": 7,  "growSeconds": 45,  "needsWater": false, "growsOn": ["moss"] },
+    "reed":       { "name": "Reed",        "seedCost": 9,  "sellsFor": 6,  "growSeconds": 40,  "needsWater": false, "growsOn": ["water"] },
+    "sunflower":  { "name": "Sunflower",   "seedCost": 12, "sellsFor": 9,  "growSeconds": 55,  "needsWater": true,  "growsOn": ["soil", "grass"] },
+    "apple":      { "name": "Apple tree",  "fruit": "Apple",  "seedCost": 30, "sellsFor": 10, "growSeconds": 120, "needsWater": true, "growsOn": ["soil", "grass"] },
+    "cherry":     { "name": "Cherry tree", "fruit": "Cherry", "seedCost": 40, "sellsFor": 13, "growSeconds": 150, "needsWater": true, "growsOn": ["soil", "grass"] },
+    "orange":     { "name": "Orange tree", "fruit": "Orange", "seedCost": 50, "sellsFor": 16, "growSeconds": 180, "needsWater": true, "growsOn": ["soil", "grass"] }
+  },
+
+  "weeds": {
+    "_about": "A new weed comes up after a random time between the two seconds values. tilesPerWeed 25 means at most one weed for every 25 tiles.",
+    "secondsBetweenLeast": 40,
+    "secondsBetweenMost": 70,
+    "tilesPerWeed": 25,
+    "kinds": {
+      "dandelion": { "name": "Dandelion", "growSeconds": 40, "growsOn": ["soil", "grass"] },
+      "thistle":   { "name": "Thistle",   "growSeconds": 70, "growsOn": ["soil", "grass"] },
+      "nettle":    { "name": "Nettle",    "growSeconds": 55, "growsOn": ["soil", "moss"] },
+      "crabgrass": { "name": "Crabgrass", "growSeconds": 30, "growsOn": ["soil", "grass", "sand"] }
+    }
+  },
+
+  "terrain": {
+    "soil":  { "name": "Soil",  "cost": 0 },
+    "grass": { "name": "Grass", "cost": 1 },
+    "sand":  { "name": "Sand",  "cost": 1 },
+    "moss":  { "name": "Moss",  "cost": 2 },
+    "water": { "name": "Water", "cost": 2 }
+  },
+
+  "decorations": {
+    "pebbles": { "name": "Pebbles",   "cost": 12 },
+    "log":     { "name": "Mossy log", "cost": 25 },
+    "pot":     { "name": "Clay pot",  "cost": 30 },
+    "lantern": { "name": "Lantern",   "cost": 40 }
+  },
+
+  "collectables": {
+    "_about": "Treasures are what resident bugs leave behind. Dewdrops appear by themselves and give coins.",
+    "dewdropCoins": 2,
+    "dewdropSecondsLeast": 18,
+    "dewdropSecondsMost": 28,
+    "mostDewdrops": 4,
+    "treasureSecondsLeast": 35,
+    "treasureSecondsMost": 50,
+    "mostTreasures": 14,
+    "treasures": {
+      "sugar": { "name": "Sugar grain",   "sellsFor": 5 },
+      "charm": { "name": "Spotted charm", "sellsFor": 8 },
+      "pearl": { "name": "Dirt pearl",    "sellsFor": 10 },
+      "honey": { "name": "Honey drop",    "sellsFor": 16 },
+      "glow":  { "name": "Glow dust",     "sellsFor": 20 },
+      "amber": { "name": "Amber chip",    "sellsFor": 30 }
+    }
+  },
+
+  "happiness": {
+    "_about": "Happiness runs from 0 to 100. A resident below leavesBelow for leavesAfterSeconds moves out.",
+    "lostPerWeed": 6,
+    "mostLostToWeeds": 80,
+    "changePerSecond": 1.5,
+    "leavesBelow": 30,
+    "leavesAfterSeconds": 90
+  },
+
+  "visitors": {
+    "_about": "touringSeconds is for a garden 36 tiles wide. Wider gardens give visitors longer, narrower ones less.",
+    "touringSeconds": 180,
+    "mostResidentsPerSpecies": 3,
+    "newSpeciesCoins": 10,
+    "movedInCoins": 25
+  },
+
+  "bugs": {
+    "_about": "visit is what the garden needs before the bug comes to look round, and moveIn is what it needs to stay for good. Each can use terrain, plants (ripe ones), decorations, eats, residents and atNight. For example \"plants\": { \"clover\": 3 } means three ripe clovers.",
+    "ladybug": {
+      "name": "Ladybug", "leavesBehind": "charm", "speed": 42,
+      "visit":  { "terrain": { "grass": 12 } },
+      "moveIn": { "terrain": { "grass": 18 }, "plants": { "clover": 3 } }
+    },
+    "ant": {
+      "name": "Ant", "leavesBehind": "sugar", "speed": 55,
+      "visit":  { "terrain": { "soil": 20 }, "plants": { "clover": 1 } },
+      "moveIn": { "terrain": { "sand": 6 }, "eats": { "strawberry": 1 } }
+    },
+    "rolypoly": {
+      "name": "Roly-poly", "leavesBehind": "pearl", "speed": 28,
+      "visit":  { "terrain": { "moss": 8 } },
+      "moveIn": { "terrain": { "moss": 12 }, "decorations": { "pebbles": 2 }, "eats": { "mushroom": 1 } }
+    },
+    "bee": {
+      "name": "Bumblebee", "leavesBehind": "honey", "speed": 70,
+      "visit":  { "plants": { "clover": 2, "sunflower": 1 } },
+      "moveIn": { "plants": { "sunflower": 3 }, "decorations": { "pot": 1 } }
+    },
+    "firefly": {
+      "name": "Firefly", "leavesBehind": "glow", "speed": 50,
+      "visit":  { "terrain": { "water": 8 }, "atNight": true },
+      "moveIn": { "terrain": { "water": 10 }, "plants": { "reed": 3 }, "decorations": { "lantern": 1 } }
+    },
+    "beetle": {
+      "name": "Stag beetle", "leavesBehind": "amber", "speed": 26,
+      "visit":  { "decorations": { "log": 1 }, "plants": { "mushroom": 2 } },
+      "moveIn": { "decorations": { "log": 2 }, "residents": { "rolypoly": 1 }, "eats": { "strawberry": 2 } }
+    }
+  }
+}
