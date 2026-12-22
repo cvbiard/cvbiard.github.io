@@ -109,7 +109,7 @@ const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 let S,tool={cat:'hand',id:''},menu='',shopTab='terrain',sel='',speed=1,paused=false,sure=false,cursor=null,dirty=true,spots=[],fx=[]; // dirty repaints the whole bed, spots only the tiles around a change
 let recent=[['terrain','grass'],['plant','clover']]; // quick slots in the toolbar
-const dev={money:false,freeze:false,reveal:false,info:false},cam={x:0,y:0,z:1,auto:true};
+const dev={money:false,freeze:false,reveal:false,info:false,zones:false},cam={x:0,y:0,z:1,auto:true};
 function fresh(){
  const tiles=[],ox=(COLS-12)>>1,oy=(ROWS-9)>>1;
  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)tiles.push({t:'soil'});
@@ -425,6 +425,7 @@ function render(t){
  const words=(s,x,y,c)=>{g.lineWidth=5;g.strokeStyle='#1d3a2a';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y)};
  g.font=`800 ${Math.max(20,17/cam.z)}px Nunito,sans-serif`;
  for(const f of fx){if(f.t<0)continue;g.globalAlpha=Math.max(0,1-f.t/1.4);const y=f.y-f.t*26;f.heart?heart(g,f.x,y,8,'#ff4d7a'):words(f.text,f.x,y,f.c)}g.globalAlpha=1;
+ if(dev.zones)drawZones();
  if(dev.info){
   g.font=`800 ${13/cam.z}px Nunito,sans-serif`;for(const b of S.bugs)words(b.state==='home'?'resident':b.state==='tour'?`touring ${Math.ceil(b.left)}s`:'leaving',b.x,b.y-(BUGS[b.sp].fly?78:48),'#fff');
   g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='left';g.font='800 14px Nunito,sans-serif';const q=cursor&&at(...cursor);
@@ -473,7 +474,8 @@ const VIEWS={
   <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
-  <div class="field"><label for="g-scroll">Edge scroll speed: <output id="scroll-now" for="g-scroll"></output></label><input id="g-scroll" type="range" min="0" max="3" step="0.25"></div>
+  <div class="field"><label for="g-scroll">Edge scroll speed: <output id="scroll-now" for="g-scroll"></output></label><input id="g-scroll" type="range" min="0" max="3" step="0.05"></div>
+  <div class="field"><span>Edge scroll zones</span><div class="row size">${[['side','Sides'],['top','Top']].map(([k,n])=>`<label>${n} <input id="g-${k}" type="number" inputmode="numeric" min="0" max="${ZMAX}" step="5"></label>`).join('')}${btn('d-zones','data-dev="zones"','Show zones',dev.zones)}</div><p class="note">Depth in pixels, from 0 to ${ZMAX}. Usually 90 and 180. Sides also sets the bottom, and the top in full screen.</p></div>
   <div class="field"><span>Creatures</span></div>${Object.entries(BUGS).map(([k,B])=>`<div class="bug"><img alt="" src="${icon(k,'home')}"><div><h3>${B.name}</h3><div class="row">${btn('v-'+k,`data-summon="${k}"`,'Summon visitor')}${btn('r-'+k,`data-resident="${k}"`,'Spawn resident')}</div></div></div>`).join('')}`;
  }};
 function ui(){
@@ -483,9 +485,9 @@ function ui(){
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
  put($('tools'),btn('t-hand','data-tool="hand"','Collect',tool.cat==='hand')+btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
  $('panel').hidden=!menu;if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
-  if(menu==='dev'){$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
+  if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
-function open(m){menu=m;want={cols:COLS,rows:ROWS};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
+function open(m){menu=m;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
  const r=document.documentElement,no=()=>toast('Full screen isn’t available here');
@@ -529,9 +531,11 @@ document.addEventListener('click',e=>{
  if(d.act)ACTS[d.act]();
  ui();
 });
+document.addEventListener('change',e=>{if(e.target.id?.slice(2) in zone){typed={...zone};ui()}}); // drop a half-typed or out-of-range size
 document.addEventListener('input',e=>{if(e.target.id==='g-scroll'){scrollRate=+e.target.value;try{localStorage.setItem(RATE,scrollRate)}catch{}return ui()}
- const k=e.target.id?.slice(2);if(k in want){want[k]=e.target.value;cut=0;ui()}});
-$('body').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input')){ACTS.resize();ui()}});
+ const k=e.target.id?.slice(2);if(k in zone){const v=e.target.value;typed[k]=v;if(okZone(v)){zone[k]=+v;try{localStorage.setItem(ZONES,JSON.stringify(zone))}catch{}}return}
+ if(k in want){want[k]=e.target.value;cut=0;ui()}});
+$('body').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('#g-cols,#g-rows')){ACTS.resize();ui()}});
 for(const n of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(n,()=>ui());
 
 // ---------- Camera and input ----------
@@ -543,11 +547,25 @@ const where=(px,py)=>{const x=cam.x+px/cam.z,y=cam.y+py/cam.z;return{x,y,tile:x>
 const fingers=new Map();let drag=null,pinch=0;
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 const RATE=KEY+'-scroll';let scrollRate=1;try{const n=parseFloat(localStorage.getItem(RATE));if(n>=0&&n<=3)scrollRate=n}catch{}
+// Scroll zone depths in pixels. The top one is separate because browser bars sit above it; full screen uses the side size there.
+const ZONES=KEY+'-zones',ZMAX=400,zone={side:90,top:180},okZone=v=>v!==''&&+v>=0&&+v<=ZMAX;
+try{const o=JSON.parse(localStorage.getItem(ZONES));for(const k in zone)if(Number.isFinite(o?.[k])&&okZone(o[k]))zone[k]=o[k]}catch{}
+let typed={...zone};
+function zones(){const[w,h]=view(),zy=Math.min(zone.side,h*.45);return{zx:Math.min(zone.side,w*.45),zy,zt:isFull()||innerHeight>=screen.height?zy:Math.min(zone.top,h*.45)}}
+function drawZones(){ // Dev overlay: the stronger the colour, the faster the scroll
+ const[w,h]=view(),{zx,zy,zt}=zones();g.setTransform(dpr,0,0,dpr,0,0);
+ const strip=(x,y,sw,sh,x0,y0,x1,y1)=>{if(sw<=0||sh<=0)return;const f=g.createLinearGradient(x0,y0,x1,y1);f.addColorStop(0,'rgba(255,214,64,.6)');f.addColorStop(1,'rgba(255,214,64,.08)');g.fillStyle=f;g.fillRect(x,y,sw,sh)};
+ strip(0,0,zx,h,0,0,zx,0);strip(w-zx,0,zx,h,w,0,w-zx,0);strip(0,0,w,zt,0,0,0,zt);strip(0,h-zy,w,zy,0,h,0,h-zy);
+ g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([8,6]);g.beginPath();
+ if(zx>0)for(const x of[zx,w-zx]){g.moveTo(x,0);g.lineTo(x,h)}
+ for(const[y,z]of[[zt,zt],[h-zy,zy]])if(z>0){g.moveTo(0,y);g.lineTo(w,y)}
+ g.stroke();g.setLineDash([]);
+}
 let mouse=null,edgeT=0; // where the mouse rests over the garden, and how long it has been near an edge
 function edgeScroll(dt){
  if(!mouse||drag&&!drag.paint){edgeT=0;return}
  const[w,h]=view(),near=(d,z)=>Math.min(1,Math.max(0,1-d/z)); // 0 where the zone starts, rising evenly to 1 at the edge
- const zx=Math.min(90,w*.14),zy=Math.min(90,h*.14),zt=isFull()||innerHeight>=screen.height?zy:zy*2; // taller at the top when browser bars sit above the garden
+ const{zx,zy,zt}=zones();
  const px=near(w-mouse.x,zx)-near(mouse.x,zx),py=near(h-mouse.y,zy)-near(mouse.y,zt);if(!px&&!py){edgeT=0;return}
  if((edgeT+=dt)<.15)return; // a short pause, so crossing to a button doesn't nudge the view
  const x=cam.x,y=cam.y;const v=1100*scrollRate*dt/cam.z;cam.x+=px*v;cam.y+=py*v;clampCam();if(cam.x===x&&cam.y===y)return;
