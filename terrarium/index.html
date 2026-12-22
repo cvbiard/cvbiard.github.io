@@ -22,9 +22,11 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #top{top:12px;justify-content:space-between;align-items:flex-start}
 #purse{background:var(--paper);border-radius:14px;padding:8px 14px 6px;box-shadow:var(--lift);font-size:14px;font-weight:700;line-height:1.25}
 #coins{display:block;font:800 21px/1.1 Grandstander,sans-serif;color:var(--hot);font-variant-numeric:tabular-nums}
-#menus{display:flex;gap:6px;transition:opacity .15s}
-#menus.away:not(:has(:focus-visible)){opacity:0;pointer-events:none;transition:opacity .3s .5s}
-#menus button{position:relative;display:grid;justify-items:center;gap:2px;width:68px;padding:7px 2px 5px;font-size:13px;border:0;border-radius:14px;box-shadow:var(--lift)}
+#menus{display:flex;gap:6px;margin-top:-12px;transition:transform .22s ease-out} /* tabs hanging from the top edge */
+#menus.away:not(:has(:focus-visible)){transform:translateY(calc(14px - 100%));transition:transform .28s ease-in .4s}
+#menus.away:not(:has(:focus-visible)) button{color:transparent;transition:color .1s .6s}
+#menus button{position:relative;display:grid;justify-items:center;gap:2px;width:68px;padding:16px 2px 7px;font-size:13px;border:0;border-radius:0 0 14px 14px;box-shadow:var(--lift)}
+#menus button{padding-bottom:12px;box-shadow:inset 0 -7px var(--tab),var(--lift)}#m-settings{--tab:#d9577a}#m-dev{--tab:#3f8a5a}
 #menus svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #badge{position:absolute;top:-6px;right:-4px;background:var(--hot);color:#fff;border-radius:11px;min-width:22px;padding:2px 6px;font-size:13px}
 #badge:empty{display:none}
@@ -63,6 +65,7 @@ li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf
 .good{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:6px;align-items:center;font-weight:700}
 .good img{width:44px;height:44px}.good small{display:block;font-size:13px;font-weight:500}.good button{padding:6px 9px;font-size:14px}
 @media(min-width:701px){.low .items{grid-template-columns:repeat(5,minmax(0,1fr))}#toasts:has(+#panel:not([hidden],.low)){right:384px}}
+@media(prefers-reduced-motion:reduce){#menus,#menus.away:not(:has(:focus-visible)){transition:none}}
 @media(max-width:700px){
  #menus button{width:56px;min-height:52px}#menus{gap:5px}#top{gap:6px;left:8px;right:8px}#purse{padding:8px 10px 6px;font-size:13px}#coins{font-size:18px}
  #panel{top:auto;left:8px;right:8px;bottom:84px;width:auto;max-height:min(56%,calc(100% - 184px))}
@@ -567,7 +570,7 @@ function zones(){const[w,h]=view(),zy=Math.min(zone.side,h*.45);return{zx:Math.m
 function quiet(){ // areas round the menus that never scroll, each reaching the screen edge behind it and past the scroll zone in front
  const[w,h]=view(),{zy,zt}=zones(),t=$('tools').getBoundingClientRect(),n=$('menus').getBoundingClientRect(),a=zone.bar,m=zone.menu;
  const box=(x0,y0,x1,y1)=>{x0=Math.max(0,x0);y0=Math.max(0,y0);return{x:x0,y:y0,w:Math.min(w,x1)-x0,h:Math.min(h,y1)-y0}};
- const all=[box(t.left-a,Math.min(t.top-a,h-zy),t.right+a,h),box(n.left-m,0,w,Math.max(n.bottom+m,zt))];
+ const all=[box(t.left-a,Math.min(t.top-a,h-zy),t.right+a,h),box(n.left-m,0,w,Math.max(n.height+m,zt))];
  if(menu){const p=$('panel').getBoundingClientRect();all.push(low()?box(p.left-a,p.top-a,p.right+a,h):box(p.left-m,p.top-m,w,p.bottom+m))}
  return all;
 }
@@ -587,7 +590,7 @@ function drawZones(){ // Dev overlay: the stronger the colour, the faster the sc
 // The top right buttons stay hidden until the mouse comes within the menu gap of them. Touch screens can't hover, so there they always show.
 const hovers=matchMedia('(hover:hover)');let pointer=null,touched=false;
 function peek(){
- const n=$('menus').getBoundingClientRect(),m=zone.menu,near=pointer&&pointer.x>=n.left-m&&pointer.y<=n.bottom+m;
+ const n=$('menus').getBoundingClientRect(),m=zone.menu,near=pointer&&pointer.x>=n.left-m&&pointer.y<=n.height+m; // height, not bottom: the tabs may be slid up
  $('menus').classList.toggle('away',!(near||touched||!hovers.matches||menu&&!low()||performance.now()<4000));
 }
 for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{touched=e.pointerType==='touch';pointer=touched?null:{x:e.clientX,y:e.clientY};peek()},true);
