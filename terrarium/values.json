@@ -16,6 +16,9 @@
     "_timeOfDay": "cycle, day or night. day and night make it permanent.",
     "timeOfDay": "cycle",
     "newWeedsAppear": true,
+    "plantsNeedWatering": true,
+    "_tilesSeenPastGarden": "How far past the edge of the garden the camera can move.",
+    "tilesSeenPastGarden": 5,
     "pickUpDistanceTiles": 1,
     "edgeScrollSpeed": 1,
     "edgeScrollZonePixels": { "sides": 90, "top": 180, "toolbarGap": 40, "menuGap": 40 },
@@ -66,9 +69,11 @@
     "poppy": { "name": "Poppy", "seedCost": 6, "sellsFor": 5, "growSeconds": 30, "needsWater": true, "growsOn": ["grass"] },
     "lavender": { "name": "Lavender", "seedCost": 9, "sellsFor": 7, "growSeconds": 45, "needsWater": true, "growsOn": ["grass"] },
     "bluebell": { "name": "Bluebell", "seedCost": 8, "sellsFor": 6, "growSeconds": 40, "needsWater": true, "growsOn": ["grass"] },
+    "waterlily": { "name": "Water lily", "seedCost": 10, "sellsFor": 8, "growSeconds": 50, "needsWater": false, "growsOn": ["water"] },
     "apple":      { "name": "Apple tree",  "fruit": "Apple",  "seedCost": 30, "sellsFor": 10, "growSeconds": 120, "needsWater": true, "growsOn": ["soil", "grass"] },
     "cherry":     { "name": "Cherry tree", "fruit": "Cherry", "seedCost": 40, "sellsFor": 13, "growSeconds": 150, "needsWater": true, "growsOn": ["soil", "grass"] },
-    "orange":     { "name": "Orange tree", "fruit": "Orange", "seedCost": 50, "sellsFor": 16, "growSeconds": 180, "needsWater": true, "growsOn": ["soil", "grass"] }
+    "orange":     { "name": "Orange tree", "fruit": "Orange", "seedCost": 50, "sellsFor": 16, "growSeconds": 180, "needsWater": true, "growsOn": ["soil", "grass"] },
+    "mangrove":   { "name": "Mangrove tree", "fruit": "Mangrove pod", "seedCost": 45, "sellsFor": 14, "growSeconds": 165, "needsWater": false, "growsOn": ["water"] }
   },
 
   "weeds": {

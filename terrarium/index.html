@@ -121,8 +121,8 @@ const DRY=num('water.secondsToDry',1),GROWN=num('water.grownLastsTimesLonger',.0
 const POUR=num('water.bucketFills',.01,1),SOAKED=num('water.overwateredUntil',0,1),WILT=num('water.drySecondsBeforeShriveling'),DIE=num('water.shriveledSecondsBeforeDying',.1);
 const FALL=num('growing.fruitFallsAfterSeconds'),REGROW=num('growing.regrowsFrom',0,1),LADY=num('growing.ladybugResidentGrowthSpeed',.01);
 // Trees bear a new fruit every BEAR seconds once grown. item = what they give.
-const TREES=['apple','cherry','orange'],TREE=num('trees.size',.1,10),BEAR=num('trees.secondsPerFruit',.1),HEAP=num('trees.mostFallenFruitPerTree');
-const PLANTS=group('plants',['clover','strawberry','mushroom','reed','sunflower','saguaro','pricklypear','aloe','echeveria','drygrass','longgrass','tulip','poppy','lavender','bluebell',...TREES],(p,k)=>({name:text(p+'.name'),cost:num(p+'.seedCost'),sell:num(p+'.sellsFor'),grow:num(p+'.growSeconds',.1),water:yes(p+'.needsWater'),on:grounds(p+'.growsOn'),
+const TREES=['apple','cherry','orange','mangrove'],TREE=num('trees.size',.1,10),BEAR=num('trees.secondsPerFruit',.1),HEAP=num('trees.mostFallenFruitPerTree');
+const PLANTS=group('plants',['clover','strawberry','mushroom','reed','sunflower','saguaro','pricklypear','aloe','echeveria','drygrass','longgrass','tulip','poppy','lavender','bluebell','waterlily',...TREES],(p,k)=>({name:text(p+'.name'),cost:num(p+'.seedCost'),sell:num(p+'.sellsFor'),grow:num(p+'.growSeconds',.1),water:yes(p+'.needsWater'),on:grounds(p+'.growsOn'),
  fruit:k==='strawberry'||TREES.includes(k),...(TREES.includes(k)?{tree:true,item:text(p+'.fruit')}:{})}));
 // Weeds come up by themselves on empty tiles, and grow without water
 const WEEDS=group('weeds.kinds',['dandelion','thistle','nettle','crabgrass'],p=>({name:text(p+'.name'),grow:num(p+'.growSeconds',.1),on:grounds(p+'.growsOn')}));
@@ -135,8 +135,8 @@ const DEW=span2('collectables.dewdropSecondsLeast','collectables.dewdropSecondsM
 const DECOS=group('decorations',['pebbles','log','pot','lantern','bridge'],p=>({name:text(p+'.name'),cost:num(p+'.cost')}));
 const GEAR={shovel:{name:'Shovel',about:'Tap or drag over plants, weeds, stumps and decorations to destroy them. Trees need the axe first. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to '+Math.round(SOAKED*100)+'%. A plant left dry shrivels up, then dies.'},axe:{name:'Axe',about:'Tap a tree to cut it down. It leaves a stump, which the shovel can dig out.'}}; // the tool belt
 const GOODS=group('collectables.treasures',['sugar','charm','pearl','honey','glow','amber'],p=>({name:text(p+'.name'),sell:num(p+'.sellsFor')}));
-const itemName=id=>PLANTS[id]?.item||(PLANTS[id]||GOODS[id]).name,seedName=id=>id==='mushroom'?'Mushroom spores':itemName(id)+' seeds';
-const thirsty=t=>!!t.p&&PLANTS[t.p].water,ripe=t=>!!t.p&&t.g>=1&&(!PLANTS[t.p].tree||t.f>=1);
+const itemName=id=>PLANTS[id]?.item||(PLANTS[id]||GOODS[id]).name,seedName=id=>id==='mushroom'?'Mushroom spores':id==='mangrove'?'Mangrove seeds':itemName(id)+' seeds';
+const thirsty=t=>watery&&!!t.p&&PLANTS[t.p].water,ripe=t=>!!t.p&&t.g>=1&&(!PLANTS[t.p].tree||t.f>=1);
 const spend=t=>{t.r=0;if(PLANTS[t.p].tree)t.f=0;else t.g=REGROW}; // after its crop is taken or falls
 const treeSize=t=>TREE*(.3+.8*t.g);
 // A bug's requirements, as a list of {k: what kind, id: which one, n: how many}
@@ -181,7 +181,7 @@ function have(r,bug){
  if(r.k==='night')return night()?1:0;
  return bug?.ate?.[r.id]||0;
 }
-const plural=(s,n)=>n===1?s:s==='Strawberry'?'strawberries':s.endsWith('y')?s.slice(0,-1)+'ies':s==='Pebbles'?'pebble piles':s.endsWith('actus')?s.slice(0,-2)+'i':s.endsWith('grass')?s:s+'s';
+const plural=(s,n)=>n===1?s:s==='Strawberry'?'strawberries':/[^aeiou]y$/.test(s)?s.slice(0,-1)+'ies':s==='Pebbles'?'pebble piles':s.endsWith('actus')?s.slice(0,-2)+'i':s.endsWith('grass')?s:s+'s';
 function label(r){
  const low=s=>s.toLowerCase();
  if(r.k==='terrain')return TERRAIN[r.id].name+' tiles';
@@ -324,12 +324,13 @@ function step(dt){
   const wet=damp.has(i);
   if(thirsty(t)){t.w=Math.max(0,(t.w??.5)-dt/(DRY*(t.g>=1?GROWN:1)*(wet?DAMP:1)));if(t.over&&t.w<=SOAKED)t.over=false;
    t.dry=t.w?0:(t.dry||0)+dt;if(t.dry>=WILT+DIE){t.p=undefined;t.g=t.dry=0;t.litter=true;return}} // plants from older saves start half full
+  else if(t.dry||t.over){t.dry=0;t.over=false}
   if(t.g>=1){
-   if(P.tree&&!(P.water&&(!t.w||t.over)))t.f=Math.min(1,(t.f||0)+dt/BEAR);
+   if(P.tree&&!(thirsty(t)&&(!t.w||t.over)))t.f=Math.min(1,(t.f||0)+dt/BEAR);
    if(P.fruit&&ripe(t)&&(t.r=(t.r||0)+dt)>=FALL&&S.drops.filter(d=>d.id===t.p&&tileOf(d.x,d.y)+''===x+','+y).length<HEAP){spend(t);S.drops.push({x:cx(x)+(Math.random()<.5?-1:1)*rnd(16,24),y:cy(y)+rnd(18,24),id:t.p})}
    return;
   }
-  t.r=0;if(P.water&&(!t.w||t.over))return;
+  t.r=0;if(thirsty(t)&&(!t.w||t.over))return;
   t.g=Math.min(1,t.g+dt/P.grow*(wet?LUSH:1)*fast)});
  for(const k in S.cool)S.cool[k]=Math.max(0,S.cool[k]-dt);
  if((S.spawn-=dt)<=0){S.spawn=4;
@@ -470,7 +471,7 @@ const BRIDGES={
  bridge_rail:()=>[['box',RED,[.44,HIGH_DECK+.28,0],[.06,.06,.88]],['box',RED,[.44,HIGH_DECK+.13,0],[.035,.035,.88]],['box',RED,[.47,HIGH_DECK-.05,0],[.06,.09,1]]],
  bridge_step:()=>[['box','#b98452',[.56,.13,0],[.18,.2,.7]]]};
 // Sand plants
-const STIFF=['saguaro','pricklypear','echeveria']; // these don't sway
+const STIFF=['saguaro','pricklypear','echeveria','waterlily']; // these don't sway
 const blades=(n,cols,h,spread)=>Array.from({length:n},(_,i)=>{const a=i*2.4,d=.05+spread*Math.sqrt(i/n),k=h*(.7+.3*Math.cos(i*1.7)),x=Math.cos(a)*d,z=Math.sin(a)*d;return['cone',cols[i%cols.length],[x*1.3,k/2,z*1.3],[.07,k,.07],[z*1.3,0,-x*1.3]]});
 const pad=(x,y,z,s,a,c='#5b9a55')=>['ball',c,[x,y,z],[.3*s,.4*s,.13*s],[0,0,a]];
 const stem=(x,z,h)=>['cyl','#4c9245',[x,h/2,z],[.035,h,.035]],BUNCH=[[0,0,1],[-.2,.1,.8],[.19,.13,.86],[.05,-.2,.74]]; // four stalks: x, z, height
@@ -484,7 +485,11 @@ Object.assign(PLANT_MODELS,{
  tulip:r=>BUNCH.flatMap(([x,z,k],i)=>[stem(x,z,.55*k),['ball','#5dab54',[x+.07,.16,z],[.07,.32,.05],[0,0,-.35]],['ball',r?['#e8384f','#ffc52e','#e8384f','#f27fb0'][i]:'#8cc06a',[x,.6*k,z],r?[.17,.23,.17]:[.09,.14,.09]]]),
  poppy:r=>BUNCH.flatMap(([x,z,k])=>[stem(x,z,.5*k),['ball','#5dab54',[x-.06,.07,z],[.18,.05,.08]],...(r?[['ball','#e2331f',[x,.52*k,z],[.27,.1,.27]],['ball','#231a1c',[x,.57*k,z],[.09,.06,.09]]]:[['ball','#7fae62',[x,.52*k,z],[.08,.12,.08]]])]),
  lavender:r=>[...BUNCH,[-.1,-.16,.9],[.27,-.05,.7]].flatMap(([x,z,k])=>[['cyl','#7d9f78',[x,.24*k,z],[.03,.48*k,.03]],...[0,1,2].map(j=>['ball',r?(j%2?'#9a73d6':'#8259c4'):'#9db294',[x,(.46+j*.1)*k,z],[.13-j*.025,.12,.13-j*.025]])]),
+ waterlily:r=>[...[[0,.04,.56],[-.24,-.2,.36],[.25,-.17,.34],[.18,.27,.3]].map(([x,z,k],i)=>['cyl',i%2?'#4f9f57':'#3d8a4b',[x,.03+i*.006,z],[k,.03,k]]),...(r?[...ring(8,.12,(x,z,i)=>['ball','#f6a9cb',[x,.12,z+.04],[.19,.07,.1],[0,-i*.785,.5]]),...ring(5,.05,(x,z,i)=>['ball','#fde3ee',[x,.17,z+.04],[.14,.07,.08],[0,-i*1.257,.8]]),['ball','#ffd24a',[0,.19,.04],[.1,.09,.1]]]:[['ball','#e79bbd',[0,.09,.04],[.11,.15,.11]]])],
  bluebell:r=>BUNCH.flatMap(([x,z,k])=>[stem(x,z,.6*k),['ball','#4a9a4c',[x,.12,z+.07],[.05,.3,.06],[.4,0,0]],...[[.08,.58],[-.08,.5],[.08,.4]].map(([d,y])=>['cone',r?'#5470dd':'#86b06f',[x+d,y*k,z],r?[.13,.15,.13]:[.07,.1,.07]])])});
+// A mangrove stands on arching roots, with long pods hanging from its crown when ripe
+const podAt=([x,y,z])=>[['ball','#a9cf4e',[x,y-.06,z],[.07,.27,.07]],['ball','#a4502c',[x,y+.08,z],[.1,.09,.1]]];
+PLANT_MODELS.mangrove=r=>[['cyl','#7a5a43',[0,.55,0],[.13,.5,.13]],...ring(7,1,(x,z)=>[['cyl','#8a6750',[x*.17,.33,z*.17],[.06,.36,.06],[-z*1.05,0,x*1.05]],['cyl','#8a6750',[x*.38,.11,z*.38],[.055,.3,.055],[-z*.35,0,x*.35]]]).flat(),['ball','#2f7a55',[0,.95,-.04],[.72,.46,.72]],['ball','#3f9168',[-.17,1.08,.02],[.44,.34,.44]],['ball','#4aa077',[.17,1.1,-.08],[.4,.34,.4]],...(r?ring(7,.37,(x,z)=>[x,.86,z]).flatMap(podAt):[])];
 // A seed packet with a small picture of the grown plant on it
 const packet=k=>{const n=PLANTS[k].tree?.27:.4;return[['box','#f6ecd2',[0,.3,0],[.5,.6,.06]],['box','#c9a463',[0,.57,0],[.51,.07,.07]],...PLANT_MODELS[k](true).map(([a,c,p,s,q])=>[a,c,[p[0]*n,p[1]*n+.09,p[2]*n*.3+.06],[s[0]*n,s[1]*n,s[2]*n],...(q?[q]:[])])]};
 const MODELS={
@@ -493,6 +498,7 @@ const MODELS={
  apple_fruit:()=>[['ball','#d8302c',[0,.12,0],[.25,.24,.25]],['cyl','#74492c',[0,.26,0],[.03,.09,.03]],['ball','#4aa548',[.06,.27,0],[.12,.03,.07]]],
  cherry_fruit:()=>[...[-.08,.08].flatMap(x=>[['ball','#a3123a',[x,.08,0],[.16,.16,.16]],['cyl','#4f7d33',[x*.5,.2,0],[.02,.2,.02],[0,0,x*5]]])],
  orange_fruit:()=>[['ball','#f58a1c',[0,.12,0],[.25,.24,.25]],['ball','#3f8f4c',[.03,.25,0],[.13,.03,.08]]],
+ mangrove_fruit:()=>[['ball','#7fa345',[0,.08,0],[.4,.11,.11]],['ball','#8a4b2c',[-.18,.09,0],[.13,.13,.13]]],
  stump:()=>[['cyl','#74492c',[0,.09,0],[.36,.18,.36]],['cyl','#dcb27c',[0,.185,0],[.31,.02,.31]],['cyl','#b98a55',[0,.198,0],[.14,.01,.14]],...ring(4,.2,(x,z)=>['ball','#74492c',[x,.03,z],[.17,.09,.17]])],
  axe:()=>[['cyl','#b07a45',[0,.45,0],[.08,.9,.08]],['box','#9aa5ad',[.1,.78,0],[.26,.2,.08]],['box','#d3dbe0',[.26,.78,0],[.08,.3,.05]]],
  dandelion:()=>[...ring(6,.15,(x,z,i)=>['ball','#6f9a35',[x,.05,z],[.26,.05,.09],[0,-i*1.047,.2]]),['cyl','#8fae4e',[0,.2,0],[.03,.36,.03]],['ball','#ffd21f',[0,.4,0],[.21,.12,.21]]],
@@ -779,7 +785,7 @@ const PACK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V10a7 7 0 
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint, or double-click and drag to fill an area. Plants near water grow faster and need watering less often.';
- if(tool.cat==='plant'){const P=PLANTS[tool.id];const wet=P.water?' of being watered':'';return P.tree?`An ${P.name.toLowerCase()} grows on ${P.on.join(' or ')} and is fully grown after about ${P.grow} seconds${wet}. Then it ${P.water?'needs water less often and ':''}bears fruit every ${BEAR} seconds, which sells for ${P.sell}.`.replace('An cherry','A cherry'):`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${wet} and sells for ${P.sell}. It regrows after harvest.`}
+ if(tool.cat==='plant'){const P=PLANTS[tool.id];const wet=P.water&&watery?' of being watered':'';return P.tree?`${an(P.name.toLowerCase())} grows on ${P.on.join(' or ')} and is fully grown after about ${P.grow} seconds${wet}. Then it ${P.water&&watery?'needs water less often and ':''}bears fruit every ${BEAR} seconds, which sells for ${P.sell}.`:`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${wet} and sells for ${P.sell}. It regrows after harvest.`}
  if(tool.id==='bridge')return'Tap water or dry ground to place it. Bridges next to each other join into a longer one, and walking bugs can cross them. Digging one up returns half the price.';
  return tool.cat==='deco'?'Tap dry ground to place it. Digging it up returns half the price.':'Pick something, then tap the garden to place it.';
 }
@@ -787,7 +793,7 @@ const VIEWS={
  belt(){return`<div class="items">${Object.entries(GEAR).map(([k,o])=>btn('i-'+k,`data-cat="gear" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}`,tool.id===k)).join('')}</div><p class="note">${tool.cat==='gear'?GEAR[tool.id].about+' Tap the tool again to put it away.':'Pick a tool, then tap the garden to use it.'}</p>`},
  shop(){
   const n=Object.values(S.basket).reduce((a,b)=>a+b,0),tabs=`<div class="row">${Object.entries(SHOP).map(([k,v])=>btn('s-'+k,`data-shop="${k}"`,k==='sell'&&n?`${v} (${n})`:v,shopTab===k)).join('')}</div>`;
-  if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(shopTab==='plant'?k+'_seed':k,'')}">${shopTab==='plant'?seedName(k):o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
+  if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(shopTab==='plant'?k+'_seed':k,'')}">${shopTab==='plant'?seedName(k):o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':shopTab==='plant'?'Pick some seeds, then tap the garden, or hold and drag to plant several.':'Pick something, then tap the garden to place it.'}</p>`;
   const ids=Object.keys(S.basket),sum=ids.reduce((a,k)=>a+S.basket[k]*value(k),0);
   return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good"><img alt="" src="${icon(k,'')}"><span>${itemName(k)} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join(''):'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
  },
@@ -800,14 +806,14 @@ const VIEWS={
   return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${S.bugs.some(b=>b.sp===k&&b.state!=='leave')?`<p><strong>Happiness</strong> ${S.bugs.filter(b=>b.sp===k&&b.state!=='leave').map(b=>Math.round(b.joy??wish(k))+'%').join(', ')}</p>`:''}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
-  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain or digging, look around with two fingers or the right mouse button.</p></div>
+  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain, planting or digging, look around with two fingers or the right mouse button.</p></div>
   <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
   return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"'+(dayLock==='cycle'?'':' disabled'),night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
    <div class="field"><span>Time of day</span><div class="row">${Object.entries(LOCKS).map(([k,n])=>btn('t-'+k,`data-time="${k}"`,n,dayLock===k)).join('')}</div></div>
    <div class="field"><label for="g-day">Day and night speed: <output id="day-now" for="g-day"></output></label><input id="g-day" type="range" min="0" max="10" step="0.1"><small>Changes only the clock. Bugs and plants keep their own pace.</small></div>
-  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-growth','data-dev="growth"','Show growth meters',dev.growth)}${btn('d-weeds','data-act="weeds"','No new weeds',!weedy)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
+  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-growth','data-dev="growth"','Show growth meters',dev.growth)}${btn('d-watery','data-act="watery"','Plants need no water',!watery)}${btn('d-weeds','data-act="weeds"','No new weeds',!weedy)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
   <div class="field"><label for="g-pickup">Pick-up distance: <output id="pickup-now" for="g-pickup"></output></label><input id="g-pickup" type="range" min="0.25" max="10" step="0.25"></div>
@@ -851,6 +857,7 @@ const ACTS={
  resize(){resize(want.cols,want.rows)},
  sellall(){Object.keys(S.basket).forEach(k=>sell(k,true))},pause(){paused=!paused},full:toggleFull,
  cel(){cel=!cel;restyle();try{localStorage.setItem(CEL,cel?'on':'off')}catch{}},
+ watery(){watery=!watery;try{localStorage.setItem(WATERY,watery?'on':'off')}catch{}},
  weeds(){weedy=!weedy;try{localStorage.setItem(WEEDY,weedy?'on':'off')}catch{}},
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
  reset(){if(sure){S=fresh();fx=[];sel='';sure=false;dirty=true;home();save();toast('A fresh garden')}else{sure=true;setTimeout(()=>{sure=false;ui()},3500)}},
@@ -884,7 +891,8 @@ for(const n of['fullscreenchange','webkitfullscreenchange'])document.addEventLis
 
 // ---------- Camera and input ----------
 const view=()=>[cv.clientWidth,cv.clientHeight],minZoom=()=>{const[w,h]=view();return Math.max(w/W,h/H)};
-function clampCam(){const[w,h]=view();cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),cam.z));cam.x=Math.max(0,Math.min(W-w/cam.z,cam.x));cam.y=Math.max(0,Math.min(H-h/cam.z,cam.y))}
+const MARGIN=num('settings.tilesSeenPastGarden',2,30); // tiles of lawn the camera can show past each side of the garden
+function clampCam(){const[w,h]=view();cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),cam.z));const m=MARGIN*T-EDGE;cam.x=Math.max(-m,Math.min(W+m-w/cam.z,cam.x));cam.y=Math.max(-m,Math.min(H+m-h/cam.z,cam.y))}
 function zoom(f,sx,sy){const[w,h]=view();sx??=w/2;sy??=h/2;const a=ground(sx,sy),z=cam.z;cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),z*f));cam.x+=w/2/z-w/2/cam.z;cam.y+=h/2/z-h/2/cam.z;const b=ground(sx,sy);cam.x+=a.x-b.x;cam.y+=a.y-b.y;clampCam()}
 function home(){const[w,h]=view();cam.z=Math.max(minZoom(),w/(SIZE.cols*T+EDGE*2),h/(SIZE.rows*T+EDGE*2));cam.x=(W-w/cam.z)/2;cam.y=(H-h/cam.z)/2;clampCam()}
 // A tree's crown stands over the tile behind it, so with an empty hand, the axe or the bucket, pointing at the crown means the tree.
@@ -907,6 +915,7 @@ const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y
 const DAYRATE=KEY+'-day';let dayRate=num('settings.daySpeed',0,10);{const n=parseFloat(chosen(DAYRATE,dayRate));if(n>=0&&n<=10)dayRate=n}
 const LOCK=KEY+'-time',LOCKS={cycle:'Normal cycle',day:'Always day',night:'Always night'};let dayLock=text('settings.timeOfDay');if(!LOCKS[dayLock])wrong('“settings.timeOfDay” should be cycle, day or night.');{const v=chosen(LOCK,dayLock);if(LOCKS[v])dayLock=v}
 const WEEDY=KEY+'-weeds';let weedy=yes('settings.newWeedsAppear');{const v=chosen(WEEDY,weedy);if(v)weedy=v!=='off'}
+const WATERY=KEY+'-watering';let watery=yes('settings.plantsNeedWatering');{const v=chosen(WATERY,watery);if(v)watery=v!=='off'}
 const dayText=()=>{if(dayLock!=='cycle')return'stopped';if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
 const RATE=KEY+'-scroll';let scrollRate=num('settings.edgeScrollSpeed',0,3);{const n=parseFloat(chosen(RATE,scrollRate));if(n>=0&&n<=3)scrollRate=n}
 const PICKUP=KEY+'-pickup';let pickup=num('settings.pickUpDistanceTiles',.25,10);{const n=parseFloat(chosen(PICKUP,pickup));if(n>=.25&&n<=10)pickup=n} // tiles
@@ -950,7 +959,8 @@ for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{touc
 document.documentElement.addEventListener('pointerleave',()=>{pointer=null;peek()});
 let mouse=null,edgeT=0; // where the mouse rests over the garden, and how long it has been near an edge
 function edgeScroll(dt){
- if(!mouse||drag&&!drag.paint){edgeT=0;return}
+ if(!mouse||drag&&(!drag.paint||tool.cat==='plant')){ // the view holds still while seeds are being planted
+ edgeT=0;return}
  const[w,h]=view(),near=(d,z)=>z>0?curve(Math.min(1,Math.max(0,1-d/z))):0;
  if(quiet().some(q=>mouse.x>=q.x&&mouse.x<=q.x+q.w&&mouse.y>=q.y&&mouse.y<=q.y+q.h)){edgeT=0;return}
  const{zx,zy,zt}=zones();
@@ -981,7 +991,7 @@ cv.addEventListener('pointerdown',e=>{
  if(fingers.size===2){pinch=span();drag=null;cursor=null;return}
  if(fingers.size>2)return;
  const button=isRight(e)?2:e.button;
- drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!button,button,done:new Set()};
+ drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.cat==='plant'||tool.id==='shovel')&&!button,button,done:new Set()};
  const p=where(e.clientX,e.clientY);cursor=p.tile;
  if(drag.paint&&tool.cat==='terrain'&&p.tile&&e.timeStamp-tap.at<400&&tap.tile===p.tile+'')drag.area=drag.end=p.tile;
  else if(drag.paint&&e.pointerType==='mouse'){if(sweep(p.x,p.y))drag.done.add(p.tile+'');brush(p)} // touch waits, in case a second finger lands
