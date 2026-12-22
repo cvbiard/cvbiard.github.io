@@ -59,7 +59,7 @@ p{margin:0}.note{font-size:14px}
 .bug h3{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bug h3 span{font:800 14px Nunito,sans-serif;color:var(--leaf)}
 .size{margin-top:8px;align-items:center}.size label{display:flex;align-items:center;gap:6px;font-weight:700}.size input{width:4.2em;min-height:40px;padding:4px 8px;font:inherit;color:inherit;background:#fff;border:2px solid #b9a980;border-radius:10px}.size input:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
-#g-scroll{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-scroll:focus-visible{outline:3px solid var(--hot)}
+#g-day,#g-scroll{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-day:focus-visible,#g-scroll:focus-visible{outline:3px solid var(--hot)}
 .bug .row{margin-top:6px}.bug button{font-size:14px;padding:6px 8px}
 ul{list-style:none;margin:2px 0 4px;padding:0}
 li{display:flex;justify-content:space-between;gap:10px}
@@ -233,7 +233,7 @@ function stepBug(b,dt){
  }
 }
 function step(dt){
- S.time+=dt;
+ S.time+=dt*dayRate; // only day and night use this clock
  const fast=homes('ladybug')?1.15:1;
  S.tiles.forEach((t,i)=>{if(t.p&&t.g<1){const x=i%COLS,y=i/COLS|0;let wet=false;for(let a=-2;a<=2;a++)for(let c=-2;c<=2;c++)if(at(x+a,y+c)?.t==='water')wet=true;t.g=Math.min(1,t.g+dt/PLANTS[t.p].grow*(wet?1.5:1)*fast)}});
  for(const k in S.cool)S.cool[k]=Math.max(0,S.cool[k]-dt);
@@ -548,6 +548,7 @@ const VIEWS={
  },
  dev(){
   return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"',night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
+   <div class="field"><label for="g-day">Day and night speed: <output id="day-now" for="g-day"></output></label><input id="g-day" type="range" min="0" max="10" step="0.1"><small>Changes only the clock. Bugs and plants keep their own pace.</small></div>
   <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
@@ -562,7 +563,7 @@ function ui(){
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
  put($('tools'),btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
  $('panel').hidden=!menu;$('panel').className=low()?'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
-  if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
+  if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
 const low=()=>menu==='shop'||menu==='journal'; // these two open above the toolbar, the others under the top right buttons
 function open(m){menu=m;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
@@ -611,7 +612,8 @@ document.addEventListener('click',e=>{
  ui();
 });
 document.addEventListener('change',e=>{if(e.target.id?.slice(2) in zone){typed={...zone};ui()}}); // drop a half-typed or out-of-range size
-document.addEventListener('input',e=>{if(e.target.id==='g-scroll'){scrollRate=+e.target.value;try{localStorage.setItem(RATE,scrollRate)}catch{}return ui()}
+document.addEventListener('input',e=>{if(e.target.id==='g-day'){dayRate=+e.target.value;try{localStorage.setItem(DAYRATE,dayRate)}catch{}return ui()}
+ if(e.target.id==='g-scroll'){scrollRate=+e.target.value;try{localStorage.setItem(RATE,scrollRate)}catch{}return ui()}
  const k=e.target.id?.slice(2);if(k in zone){const v=e.target.value;typed[k]=v;if(okZone(v)){zone[k]=+v;try{localStorage.setItem(ZONES,JSON.stringify(zone))}catch{}}return}
  if(k in want){want[k]=e.target.value;cut=0;ui()}});
 $('body').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('#g-cols,#g-rows')){ACTS.resize();ui()}});
@@ -625,6 +627,8 @@ function home(){const[w,h]=view();cam.z=Math.max(minZoom(),w/(SIZE.cols*T+EDGE*2
 const where=(px,py)=>{const{x,y}=ground(px,py);return{x,y,tile:x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T?tileOf(x,y):null}};
 const fingers=new Map();let drag=null,pinch=0;
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+const DAYRATE=KEY+'-day';let dayRate=1;try{const n=parseFloat(localStorage.getItem(DAYRATE));if(n>=0&&n<=10)dayRate=n}catch{}
+const dayText=()=>{if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
 const RATE=KEY+'-scroll';let scrollRate=1;try{const n=parseFloat(localStorage.getItem(RATE));if(n>=0&&n<=3)scrollRate=n}catch{}
 // Scroll zone depths in pixels. The top one is separate because browser bars sit above it; full screen uses the side size there.
 const ZONES=KEY+'-zones',ZMAX=400,zone={side:90,top:180,bar:40,menu:40},okZone=v=>v!==''&&+v>=0&&+v<=ZMAX;
