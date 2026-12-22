@@ -101,14 +101,18 @@ function setSize(cols,rows){COLS=cols;ROWS=rows;W=COLS*T+EDGE*2;H=ROWS*T+EDGE*2;
 setSize(SIZE.cols,SIZE.rows);
 const TERRAIN={
  soil:{name:'Soil',cost:0},grass:{name:'Grass',cost:1},sand:{name:'Sand',cost:1},moss:{name:'Moss',cost:2},water:{name:'Water',cost:2}};
-const PLANTS={ // grow = seconds to ripen (faster near water)
- clover:{name:'Clover',cost:4,sell:3,grow:25,on:['soil','grass']},
- strawberry:{name:'Strawberry',cost:8,sell:6,grow:40,on:['soil','grass']},
+// Watered plants lose their water over DRY seconds and only grow while they have some. Each bucket click adds POUR.
+// A full meter overwaters the plant, which stops growing until the water is down to 80%.
+// Fruit left on a ripe plant for FALL seconds drops to the ground.
+const DRY=120,POUR=.25,FALL=30;
+const PLANTS={ // grow = seconds to ripen (faster near water), water = needs watering, fruit = drops fruit
+ clover:{name:'Clover',cost:4,sell:3,grow:25,water:1,on:['soil','grass']},
+ strawberry:{name:'Strawberry',cost:8,sell:6,grow:40,water:1,fruit:1,on:['soil','grass']},
  mushroom:{name:'Mushroom',cost:10,sell:7,grow:45,on:['moss']},
  reed:{name:'Reed',cost:9,sell:6,grow:40,on:['water']},
- sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,on:['soil','grass']}};
+ sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,water:1,on:['soil','grass']}};
 const DECOS={pebbles:{name:'Pebbles',cost:12},log:{name:'Mossy log',cost:25},pot:{name:'Clay pot',cost:30},lantern:{name:'Lantern',cost:40}};
-const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'}}; // the tool belt
+const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to 80%.'}}; // the tool belt
 const GOODS={sugar:{name:'Sugar grain',sell:5},charm:{name:'Spotted charm',sell:8},pearl:{name:'Dirt pearl',sell:10},honey:{name:'Honey drop',sell:16},glow:{name:'Glow dust',sell:20},amber:{name:'Amber chip',sell:30}};
 const need=(k,id,n)=>({k,id,n});
 const BUGS={
@@ -185,6 +189,11 @@ function choose(b){
  b.meal=null;
  if(b.state==='tour'){
   for(const r of B.stay)if(r.k==='ate'&&have(r,b)<r.n){
+   if(PLANTS[r.id].fruit){ // fruit is only eaten off the ground
+    for(const d of S.drops.filter(d=>d.id===r.id).sort((p,q)=>Math.hypot(p.x-b.x,p.y-b.y)-Math.hypot(q.x-b.x,q.y-b.y))){
+     const to=tileOf(d.x,d.y),path=route(b,...to);if(path){path[path.length-1]=[d.x,d.y];b.path=path;b.meal=to;return}}
+    continue;
+   }
    for(const f of all.filter(o=>o.t.p===r.id&&o.t.g>=1).sort((p,q)=>Math.hypot(cx(p.x)-b.x,cy(p.y)-b.y)-Math.hypot(cx(q.x)-b.x,cy(q.y)-b.y))){
     const path=route(b,f.x,f.y);if(path){b.path=path;b.meal=[f.x,f.y];return}}
   }
@@ -217,7 +226,12 @@ function stepBug(b,dt){
   if(Math.abs(dx)>2)b.face=dx>0?1:-1;
   if(d<=m){b.x=tx;b.y=ty;b.path.shift();
    if(!b.path.length){b.wait=rnd(.8,3);
-    if(b.meal){const t=at(...b.meal);if(t.p&&t.g>=1){t.g=.35;b.ate[t.p]=(b.ate[t.p]||0)+1;pop(b.x,b.y-40,'Yum!')}b.meal=null}}
+    if(b.meal){
+     const t=at(...b.meal),eats=id=>B.stay.some(r=>r.k==='ate'&&r.id===id),yum=id=>{b.ate[id]=(b.ate[id]||0)+1;pop(b.x,b.y-40,'Yum!')};
+     const d=S.drops.find(d=>PLANTS[d.id]&&eats(d.id)&&tileOf(d.x,d.y)+''===b.meal+'');
+     if(d){S.drops=S.drops.filter(o=>o!==d);yum(d.id)}
+     else if(t.p&&t.g>=1&&!PLANTS[t.p].fruit&&eats(t.p)){t.g=.35;yum(t.p)}
+     b.meal=null}}
   }else{b.x+=dx/d*m;b.y+=dy/d*m}
  }else if(b.state==='leave')b.gone=true;
  else choose(b);
@@ -231,13 +245,21 @@ function stepBug(b,dt){
   if(b.state==='tour'&&!dev.freeze&&(b.left<=0||!(b.free||met(B.visit.filter(r=>r.k!=='night'),b)))){S.cool[b.sp]=15;toast(`The ${B.name.toLowerCase()} left the garden`);leave(b)}
  }else if(b.state==='home'){
   b.make-=dt;
-  if(b.make<=0){b.make=rnd(35,50);if(S.drops.length<14)S.drops.push({x:Math.max(GX+12,Math.min(W-GX-12,b.x)),y:Math.max(GY+16,b.y+6),id:B.makes})}
+  if(b.make<=0){b.make=rnd(35,50);if(S.drops.filter(d=>!PLANTS[d.id]).length<14)S.drops.push({x:Math.max(GX+12,Math.min(W-GX-12,b.x)),y:Math.max(GY+16,b.y+6),id:B.makes})}
  }
 }
 function step(dt){
  S.time+=dt*dayRate; // only day and night use this clock
  const fast=homes('ladybug')?1.15:1;
- S.tiles.forEach((t,i)=>{if(t.p&&t.g<1){const x=i%COLS,y=i/COLS|0;let wet=false;for(let a=-2;a<=2;a++)for(let c=-2;c<=2;c++)if(at(x+a,y+c)?.t==='water')wet=true;t.g=Math.min(1,t.g+dt/PLANTS[t.p].grow*(wet?1.5:1)*fast)}});
+ S.tiles.forEach((t,i)=>{
+  if(!t.p)return;const P=PLANTS[t.p],x=i%COLS,y=i/COLS|0;
+  if(P.water){t.w=Math.max(0,(t.w??.5)-dt/DRY);if(t.over&&t.w<=.8)t.over=false} // plants from older saves start half full
+  if(t.g>=1){
+   if(P.fruit&&(t.r=(t.r||0)+dt)>=FALL){t.r=0;t.g=.35;S.drops.push({x:cx(x)+(Math.random()<.5?-1:1)*rnd(16,24),y:cy(y)+rnd(18,24),id:t.p})}
+   return;
+  }
+  t.r=0;if(P.water&&(!t.w||t.over))return;
+  let wet=false;for(let a=-2;a<=2;a++)for(let c=-2;c<=2;c++)if(at(x+a,y+c)?.t==='water')wet=true;t.g=Math.min(1,t.g+dt/P.grow*(wet?1.5:1)*fast)});
  for(const k in S.cool)S.cool[k]=Math.max(0,S.cool[k]-dt);
  if((S.spawn-=dt)<=0){S.spawn=4;
   const ok=Object.keys(BUGS).filter(k=>!S.cool[k]&&!S.bugs.some(b=>b.sp===k&&b.state!=='home')&&homes(k)<MAX&&met(BUGS[k].visit));
@@ -258,17 +280,18 @@ function refusal(x,y){ // why the held item can't go here, or '' if it can
   if(t.p&&!PLANTS[t.p].on.includes(tool.id))return`Remove the ${PLANTS[t.p].name.toLowerCase()} first`;
   return t.d&&tool.id==='water'?'Remove the decoration first':'';
  }
+ if(tool.id==='bucket')return t.p&&!PLANTS[t.p].water?`${PLANTS[t.p].name}s don’t need watering`:'';
  if(tool.cat!=='plant'&&tool.cat!=='deco')return'';
  if(t.p||t.d)return'That spot is taken';
  if(tool.cat==='deco')return t.t==='water'?'Decorations need dry ground':'';
  const P=PLANTS[tool.id];return P.on.includes(t.t)?'':`${P.name} grows on ${P.on.join(' or ')}`;
 }
-function harvest(x,y){ // picks a ripe crop, whatever tool is held
+function harvest(x,y){ // picks a ripe crop, whatever tool is held except the bucket
  const t=at(x,y);if(!t?.p||t.g<1)return false;
  S.basket[t.p]=(S.basket[t.p]||0)+1;t.g=.35;pop(cx(x),cy(y)-30,'+1 '+PLANTS[t.p].name);return true;
 }
 function use(x,y,drag){
- const t=at(x,y);if(!t)return;const picked=harvest(x,y);if(picked){ui();save()}
+ const t=at(x,y);if(!t)return;const picked=tool.id!=='bucket'&&harvest(x,y);if(picked){ui();save()}
  const why=refusal(x,y),px=cx(x),py=cy(y),no=m=>{if(!drag&&!picked)toast(m)},pay=c=>{if(dev.money)return true;if(S.coins<c){no(`You need ${c} coins for that`);return false}S.coins-=c;if(c)pop(px,py-20,'-'+c);return true};
  if(tool.cat==='hand'){
   if(t.p&&!picked&&!drag)pop(px,py-30,Math.floor(t.g*100)+'% grown');
@@ -276,23 +299,26 @@ function use(x,y,drag){
   if(t.t===tool.id)return;
   if(why)return no(why);
   if(pay(TERRAIN[tool.id].cost)){t.t=tool.id;spots.push([x,y])}
+ }else if(tool.id==='bucket'){
+  if(why)return no(why);
+  if(t.p){t.w=Math.min(1,(t.w??.5)+POUR);if(t.w>=1)t.over=true}
  }else if(tool.id==='shovel'){
   if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
   else if(t.t!=='soil'){t.t='soil';spots.push([x,y])}
  }else{
   if(why)return no(why);
-  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=0}}
+  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=t.w=t.r=0;t.over=false}}
   else if(pay(DECOS[tool.id].cost))t.d=tool.id
  }
  ui();save();
 }
-function sweep(px,py){ // picks up dewdrops and treasures near a point, whatever tool is held
+function sweep(px,py){ // picks up the dewdrops, treasures and fruit under a click, whatever tool is held
  const r=Math.max(26,22/cam.z),got=S.drops.filter(d=>Math.hypot(d.x-px,d.y-py)<r);if(!got.length)return false;
  S.drops=S.drops.filter(d=>!got.includes(d));
- for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+GOODS[d.id].name)}
+ for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+(PLANTS[d.id]||GOODS[d.id]).name)}
  ui();save();return true;
 }
-function press(px,py){ // with nothing held: drops first, then bugs, then tiles
+function press(px,py){ // drops first, then with nothing held bugs, then tiles
  if(sweep(px,py))return true;
  if(tool.cat==='hand'){
   const a=project(px,py),b=S.bugs.find(b=>{const c=project(b.x,b.y,lift3(b)+.2);return Math.hypot(c.x-a.x,c.y-a.y)<Math.max(30*cam.z,24)});
@@ -334,6 +360,8 @@ const MODELS={
  bee:()=>[['ball','#f7b91c',[0,.2,0],[.56,.4,.4]],['cyl','#2b2320',[-.12,.2,0],[.385,.09,.385],[0,0,Math.PI/2]],['cyl','#2b2320',[.07,.2,0],[.4,.09,.4],[0,0,Math.PI/2]],['ball','#2b2320',[.27,.21,0],[.24,.25,.25]],...wings(.42,'#e2f5fb'),...eyes(.35,.25)],
  firefly:()=>[['ball','#4a3550',[0,.2,0],[.42,.24,.26]],['ball','*#d8f24a',[-.23,.18,0],[.28,.22,.24]],['ball','#d9584d',[.21,.22,0],[.22,.22,.24]],...wings(.36,'#dff3e4'),...eyes(.29,.26,.08,.08)],
  beetle:()=>[...feet([-.18,0,.18],.24,'#1d1712'),['dome','#5b2f1a',[-.08,.06,0],[.66,.74,.58]],['box','#35190c',[-.08,.43,0],[.5,.02,.03]],['ball','#3d2012',[.27,.18,0],[.3,.29,.34]],['cyl','#241109',[.47,.24,0],[.08,.26,.08],[0,0,-1.1]],['cyl','#241109',[.6,.38,0],[.06,.24,.06],[0,0,-.1]],...eyes(.35,.27,.12,.08)],
+ bucket:()=>[['taper','#8fa3b0',[0,.3,0],[.62,.52,.62],[Math.PI,0,0]],['cyl','#46b7c9',[0,.55,0],[.54,.03,.54]],['cyl','#5d6d78',[-.28,.66,0],[.04,.26,.04],[0,0,-.3]],['cyl','#5d6d78',[.28,.66,0],[.04,.26,.04],[0,0,.3]],['cyl','#5d6d78',[0,.78,0],[.04,.5,.04],[0,0,Math.PI/2]]],
+ strawberry_fruit:()=>[['cone','#e02c45',[0,.12,0],[.22,.26,.22],[Math.PI/2.4,0,0]],['ball','#3fa04c',[0,.15,-.12],[.18,.14,.07]]],
  shovel:()=>[['cyl','#b07a45',[0,.62,0],[.09,.72,.09]],['cyl','#8a5a30',[0,1,0],[.1,.34,.1],[0,0,Math.PI/2]],['box','#9aa5ad',[0,.2,0],[.34,.3,.06]],['cone4','#9aa5ad',[0,-.03,0],[.34,.18,.06],[Math.PI,0,0]]],
  dew:()=>[['ball','#6fd3ea',[0,.14,0],[.27,.27,.27]],['ball','#fff',[-.04,.24,.05],[.09,.06,.09]]],
  sugar:()=>[['box','#fff',[0,.12,0],[.24,.24,.24]]],
@@ -491,7 +519,7 @@ function render(t){
   if(q.p){const ripe=q.g>=1,young=q.g<.15;stand(young?'sprout':ripe?q.p+'_ripe':q.p,X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),young?1.2:1.2*(ripe?1:.4+.6*q.g),still?0:Math.sin(t*1.6+X*2)*.03)}
   if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
  }
- for(const d of S.drops)stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
+ for(const d of S.drops)if(PLANTS[d.id])stand(d.id+'_fruit',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,1.3);else stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
  for(const b of S.bugs){
   const go=b.path?.[0],want=go?Math.atan2(-(go[1]-b.y),go[0]-b.x):heading.get(b)??(b.face<0?Math.PI:0),was=heading.get(b)??want,turn=was+Math.atan2(Math.sin(want-was),Math.cos(want-was))*.15;heading.set(b,turn);
   const fly=BUGS[b.sp].fly,moving=b.path?.length&&!(b.wait>0),y=lift3(b);
@@ -510,6 +538,11 @@ function render(t){
  const words=(s,x,y,c)=>{g.lineWidth=4;g.strokeStyle='#1d3a2a';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y)};
  g.font=`800 ${Math.max(17,20*cam.z)}px Nunito,sans-serif`;
  for(const f of fx){if(f.t<0)continue;g.globalAlpha=Math.max(0,1-f.t/1.4);const c=project(f.x,f.y,.3+f.t*.5);f.heart?heart(g,c.x,c.y,8,'#ff4d7a'):words(f.text,c.x,c.y,f.c)}g.globalAlpha=1;
+ if(spot?.p&&PLANTS[spot.p].water){ // name and water meter under the plant the mouse is on
+  const c=project(cx(cursor[0]),cy(cursor[1])+T/2,GROUND[spot.t][1]),w=84,x=c.x-w/2,y=c.y+28;
+  g.font='800 15px Nunito,sans-serif';words(PLANTS[spot.p].name,c.x,c.y+20,'#fff');
+  g.fillStyle='#1d3a2a';g.fillRect(x-2,y-2,w+4,14);g.fillStyle='#fffaf0';g.fillRect(x,y,w,10);g.fillStyle='#2f9fd0';g.fillRect(x,y,w*(spot.w??.5),10);
+ }
  if(dev.zones)drawZones();
  if(dev.info){
   g.font='800 13px Nunito,sans-serif';for(const b of S.bugs){const c=project(b.x,b.y,lift3(b)+.8);words(b.state==='home'?'resident':b.state==='tour'?`touring ${Math.ceil(b.left)}s`:'leaving',c.x,c.y,'#fff')}
@@ -540,7 +573,7 @@ const BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint. Crops within two tiles of water grow faster.';
- if(tool.cat==='plant'){const P=PLANTS[tool.id];return`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds and sells for ${P.sell}. It regrows after harvest.`}
+ if(tool.cat==='plant'){const P=PLANTS[tool.id];return`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${P.water?' of being watered':''} and sells for ${P.sell}. It regrows after harvest.`}
  return tool.cat==='deco'?'Tap dry ground to place it. Digging it up returns half the price.':'Pick something, then tap the garden to place it.';
 }
 const VIEWS={
@@ -688,7 +721,7 @@ function edgeScroll(dt){
  const px=near(w-mouse.x,zx)-near(mouse.x,zx),py=near(h-mouse.y,zy)-near(mouse.y,zt);if(!px&&!py){edgeT=0;return}
  if((edgeT+=dt)<.15)return; // a short pause, so crossing to a button doesn't nudge the view
  const x=cam.x,y=cam.y;const v=1100*scrollRate*dt/cam.z;cam.x+=px*v;cam.y+=py*v;clampCam();if(cam.x===x&&cam.y===y)return;
- const p=where(mouse.x,mouse.y);cursor=p.tile;sweep(p.x,p.y);if(drag?.moved)brush(p,true);
+ const p=where(mouse.x,mouse.y);cursor=p.tile;if(drag?.moved)brush(p,true);
 }
 const track=e=>{mouse=e.pointerType==='mouse'?{x:e.clientX,y:e.clientY}:null};
 window.addEventListener('blur',()=>{mouse=null});
@@ -709,13 +742,12 @@ cv.addEventListener('pointerdown',e=>{
  if(fingers.size===2){pinch=span();drag=null;cursor=null;return}
  if(fingers.size>2)return;
  drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!e.button,button:e.button,done:new Set()};
- const p=where(e.clientX,e.clientY);cursor=p.tile;drag.took=sweep(p.x,p.y);
- if(drag.paint&&e.pointerType==='mouse')brush(p); // touch waits, in case a second finger lands
+ const p=where(e.clientX,e.clientY);cursor=p.tile;
+ if(drag.paint&&e.pointerType==='mouse'){if(sweep(p.x,p.y))drag.done.add(p.tile+'');brush(p)} // touch waits, in case a second finger lands
 });
 cv.addEventListener('pointermove',e=>{
  track(e);
  const f=fingers.get(e.pointerId),p=where(e.clientX,e.clientY);
- if(!f||drag?.paint)sweep(p.x,p.y);
  if(!f){cursor=p.tile;return}
  const dx=e.clientX-f.x,dy=e.clientY-f.y;f.x=e.clientX;f.y=e.clientY;
  if(fingers.size===2&&pinch){const n=span();shift(pinch.x,pinch.y,n.x,n.y);zoom(n.d/pinch.d,n.x,n.y);pinch=n;return}
@@ -727,7 +759,7 @@ cv.addEventListener('pointermove',e=>{
 function lift(e){
  if(!fingers.delete(e.pointerId))return;
  if(fingers.size<2)pinch=0;
- if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint)brush(p);else if(!(drag.took&&tool.cat==='hand')&&!(tool.cat==='hand'&&press(p.x,p.y))&&p.tile)use(...p.tile)}
+ if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint){if(e.pointerType!=='mouse'&&!sweep(p.x,p.y))brush(p)}else if(!press(p.x,p.y)&&p.tile)use(...p.tile)}
  if(!fingers.size)drag=null;
  if(e.pointerType!=='mouse')cursor=null;
 }
@@ -738,7 +770,7 @@ cv.addEventListener('keydown',e=>{
  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
  if(d){e.preventDefault();mouse=null;const[x,y]=cursor||[COLS/2-1,ROWS/2-1],[w,h]=view(),m=T*1.5;cursor=[Math.max(0,Math.min(COLS-1,x+d[0])),Math.max(0,Math.min(ROWS-1,y+d[1]))];
   const px=cx(cursor[0]),py=cy(cursor[1]);cam.x=Math.min(px-m,Math.max(px+m-w/cam.z,cam.x));cam.y=Math.min(py-m*1.5,Math.max(py+m*1.5-h/cam.z,cam.y));clampCam()}
- if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr&&sweep(dr.x,dr.y);if(!(took&&tool.cat==='hand'))use(...cursor)}
+ if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr&&sweep(dr.x,dr.y);if(!took)use(...cursor)}
  if(e.key==='+'||e.key==='=')zoom(1.2);if(e.key==='-')zoom(1/1.2);
 });
 // The held tool or item rides at the top right of the mouse. Touch has no mouse, so there it sits above the toolbar.
