@@ -106,7 +106,7 @@ const PLANTS={ // grow = seconds to ripen (faster near water)
  reed:{name:'Reed',cost:9,sell:6,grow:40,on:['water']},
  sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,on:['soil','grass']}};
 const DECOS={pebbles:{name:'Pebbles',cost:12},log:{name:'Mossy log',cost:25},pot:{name:'Clay pot',cost:30},lantern:{name:'Lantern',cost:40}};
-const GEAR={shovel:{name:'Shovel',about:'Tap an object to destroy it. Decorations return half their price. Tap bare grass, sand, moss or water to turn it back to soil.'}}; // the tool belt
+const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'}}; // the tool belt
 const GOODS={sugar:{name:'Sugar grain',sell:5},charm:{name:'Spotted charm',sell:8},pearl:{name:'Dirt pearl',sell:10},honey:{name:'Honey drop',sell:16},glow:{name:'Glow dust',sell:20},amber:{name:'Amber chip',sell:30}};
 const need=(k,id,n)=>({k,id,n});
 const BUGS={
@@ -547,7 +547,7 @@ const VIEWS={
   return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
-  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain, look around with two fingers or the right mouse button.</p></div>
+  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain or digging, look around with two fingers or the right mouse button.</p></div>
   <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
@@ -679,7 +679,15 @@ function edgeScroll(dt){
 }
 const track=e=>{mouse=e.pointerType==='mouse'?{x:e.clientX,y:e.clientY}:null};
 window.addEventListener('blur',()=>{mouse=null});
-function brush(p,quiet){if(p.tile&&p.tile+''!==drag.last){drag.last=p.tile+'';use(...p.tile,quiet)}}
+// Works every tile between the last point and this one, each once per drag, so quick drags leave no gaps
+// and the shovel never takes the ground from under something it has just dug up.
+function brush(p,quiet){
+ const a=drag.at||p,n=Math.max(1,Math.ceil(Math.hypot(p.x-a.x,p.y-a.y)/(T/4)));drag.at=p;
+ for(let i=1;i<=n;i++){
+  const x=a.x+(p.x-a.x)*i/n,y=a.y+(p.y-a.y)*i/n;if(x<GX||y<GY||x>=GX+COLS*T||y>=GY+ROWS*T)continue;
+  const t=tileOf(x,y);if(!drag.done.has(t+'')){drag.done.add(t+'');use(...t,quiet)}
+ }
+}
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{
  track(e);
@@ -687,7 +695,7 @@ cv.addEventListener('pointerdown',e=>{
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(fingers.size===2){pinch=span();drag=null;cursor=null;return}
  if(fingers.size>2)return;
- drag={x:e.clientX,y:e.clientY,moved:false,paint:tool.cat==='terrain'&&!e.button,button:e.button,last:''};
+ drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!e.button,button:e.button,done:new Set()};
  const p=where(e.clientX,e.clientY);cursor=p.tile;drag.took=sweep(p.x,p.y);
  if(drag.paint&&e.pointerType==='mouse')brush(p); // touch waits, in case a second finger lands
 });
