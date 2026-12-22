@@ -43,7 +43,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #panel[hidden]{display:none}
 #panel.low{top:auto;bottom:88px;left:0;right:0;margin:auto;width:min(520px,calc(100% - 24px));max-height:min(56%,calc(100% - 184px))}
 #panel.tucked{width:200px;height:28px;bottom:80px;border-radius:14px;cursor:pointer}#panel.tucked>header{padding:0;border:0;height:28px;flex:none;justify-content:center}#panel.tucked h2{font-size:15px;white-space:nowrap}#panel.tucked #close,#panel.tucked #body{display:none}
-#panel.sliding>*{width:var(--full);align-self:center;flex-shrink:0}#panel.sliding #body{overflow:hidden}/* contents keep their final layout while the menu grows */
+#panel.sliding>*{width:var(--full);align-self:center;flex-shrink:0}#panel.sliding #body{box-sizing:border-box;height:var(--fullh);overflow:hidden}#panel.sliding:not(.low)>*{align-self:flex-end}/* contents keep their final layout while the menu grows */
 #panel>header{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 10px 18px;border-bottom:2px solid var(--line)}
 #body{overflow:auto;overscroll-behavior:contain;padding:14px 18px 18px;display:grid;gap:14px;align-content:start}
 .row{display:flex;flex-wrap:wrap;gap:8px}.row button{flex:1 1 auto}
@@ -576,11 +576,11 @@ function ui(){
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu&&!tucked));
  put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt'&&!tucked)+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop'&&!tucked)+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'&&!tucked));showHeld();
- $('panel').hidden=!menu;$('panel').className=low()?(tucked?'low tucked':'low')+(sliding?' sliding':''):'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
+ $('panel').hidden=!menu;$('panel').className=low()?(tucked?'low tucked':'low')+(sliding?' sliding':''):sliding?'sliding':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
 const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
-function open(m){const from=low()?$('panel').getBoundingClientRect():null;menu=m;tucked=false;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0;slide(from)}
+function open(m){const was=menu&&(low()?1:2),old=$('panel').getBoundingClientRect();menu=m;const from=was&&was===(low()?1:2)?old:null;tucked=false;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0;slide(from)}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
  const r=document.documentElement,no=()=>toast('Full screen isn’t available here');
@@ -754,15 +754,25 @@ for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{hand
 document.documentElement.addEventListener('pointerleave',e=>{if(hand&&e.pointerType==='mouse'){hand.over=false;showHeld()}});
 // The menus above the toolbar shrink to a bar once the mouse has been on them and leaves by the top or a side.
 // Leaving downwards keeps them open, so the toolbar stays in reach. The bar opens again when the mouse comes back
-// into the bar's hitbox, sized in the Dev menu.
+// into its hitbox, sized in the Dev menu. Settings and Dev shrink away into their tab instead, and stay open upwards.
 let onMenu=false,menuBox='',sliding=null,left=false;
+function move(a,b,full){ // animates the menu between two boxes while its contents keep the layout they have in the full one
+ const el=$('panel'),f=low()?q=>({width:q.width+'px',height:q.height+'px',bottom:innerHeight-q.bottom+'px'}):q=>({left:q.left+'px',top:q.top+'px',width:q.width+'px',height:q.height+'px',right:'auto',bottom:'auto'});
+ el.style.setProperty('--full',full.width+'px');el.style.setProperty('--fullh',$('body').offsetHeight+'px');el.classList.add('sliding');
+ return sliding=el.animate([f(a),f(b)],{duration:200,easing:'ease-out',fill:'forwards'});
+}
+// Settings and Dev grow from under their tab. In a narrow window they sit at the bottom instead, and grow from there.
+const tabBox=p=>{const t=$('m-'+menu).getBoundingClientRect();return innerWidth<=700?{left:p.left+p.width/2-34,top:p.bottom-10,width:68,height:10}:{left:t.left,top:p.top,width:t.width,height:10}};
+function shrinkAway(){
+ const el=$('panel'),done=()=>{if(el.contains(document.activeElement))document.activeElement.blur();open('')}; // not moved to the garden, which would draw a focus outline round it
+ if(calm.matches)return done();
+ const p=el.getBoundingClientRect(),s=move(p,tabBox(p),p);s.onfinish=()=>{if(sliding===s)done()};
+}
 function slide(a){ // grows or shrinks the menu from the size it had to the one it has now; a new one grows out of the bar's place
- const el=$('panel');sliding?.cancel();sliding=null;el.classList.remove('sliding');if(!low()||calm.matches)return;
- const b=el.getBoundingClientRect(),f=q=>({width:q.width+'px',height:q.height+'px',bottom:innerHeight-q.bottom+'px'});
- a??={width:200,height:28,bottom:innerHeight-80};if(a.width===b.width&&a.height===b.height)return;
- el.style.setProperty('--full',b.width+'px');el.classList.add('sliding');
- const s=sliding=el.animate([f(a),f(b)],{duration:200,easing:'ease-out'});
- s.onfinish=()=>{if(sliding!==s)return;sliding=null;el.classList.remove('sliding');if(hand&&!hand.touch&&!hand.held)tend(hand.x,hand.y)}; // the mouse may have moved on meanwhile
+ const el=$('panel');sliding?.cancel();sliding=null;el.classList.remove('sliding');if(!menu||calm.matches)return;
+ const b=el.getBoundingClientRect();a??=low()?{width:200,height:28,bottom:innerHeight-80}:tabBox(b);if(a.width===b.width&&a.height===b.height)return;
+ const s=move(a,b,b);
+ s.onfinish=()=>{if(sliding!==s)return;s.cancel();sliding=null;el.classList.remove('sliding');if(hand&&!hand.touch&&!hand.held)tend(hand.x,hand.y)}; // the mouse may have moved on meanwhile
 }
 function tuck(v){
  const el=$('panel'),a=el.getBoundingClientRect(),held=el.contains(document.activeElement);
@@ -770,13 +780,13 @@ function tuck(v){
  slide(a);
 }
 function tend(x,y){
- if(!low()||sliding)return;
+ if(!menu||sliding)return;
  const p=$('panel').getBoundingClientRect(),z=popZone(),gap=8,near=z.w>0&&z.h>0&&x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h;
- const inside=near||!tucked&&x>=p.left-gap&&x<=p.right+gap&&y>=p.top-gap&&y<=p.bottom;
+ const inside=low()?near||!tucked&&x>=p.left-gap&&x<=p.right+gap&&y>=p.top-gap&&y<=p.bottom:x>=p.left-gap&&y>=p.top-gap&&y<=p.bottom+gap;
  if(tucked){if(!inside)left=true;else if(left)tuck(false);return}
- const box=[menu,p.top,p.left,p.right]+'';
+ const box=[menu,p.top,p.left,p.right,p.bottom]+'';
  if(box!==menuBox){const resized=menuBox||!onMenu;menuBox=box;if(resized){onMenu=inside;return}} // changing size under the mouse isn't leaving
- if(inside)onMenu=true;else if(onMenu&&y<=p.bottom)tuck(true);
+ if(inside)onMenu=true;else if(onMenu&&low()){if(y<=p.bottom)tuck(true)}else if(onMenu&&y>=p.top)shrinkAway(); // Settings and Dev stay open on the way up to their tabs
 }
 document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!e.buttons)tend(e.clientX,e.clientY)}); // a held button may be dragging the scroll bar
 $('panel').addEventListener('click',()=>{if(tucked)tuck(false)});
