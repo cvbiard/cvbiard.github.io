@@ -83,7 +83,8 @@
     "pebbles": { "name": "Pebbles",   "cost": 12 },
     "log":     { "name": "Mossy log", "cost": 25 },
     "pot":     { "name": "Clay pot",  "cost": 30 },
-    "lantern": { "name": "Lantern",   "cost": 40 }
+    "lantern": { "name": "Lantern",   "cost": 40 },
+    "bridge":  { "name": "Japanese footbridge", "cost": 35 }
   },
 
   "collectables": {

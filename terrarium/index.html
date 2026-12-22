@@ -132,7 +132,7 @@ const span2=(a,b)=>{const lo=num(a,.1);return[lo,num(b,lo)]},SPROUT=span2('weeds
 const GRUMP=num('happiness.lostPerWeed'),GRUMPS=num('happiness.mostLostToWeeds'),DRIFT=num('happiness.changePerSecond'),LOW=num('happiness.leavesBelow',0,101),PATIENCE=num('happiness.leavesAfterSeconds');
 const COINS={start:num('garden.startingCoins'),visit:num('visitors.newSpeciesCoins'),home:num('visitors.movedInCoins'),dew:num('collectables.dewdropCoins')};
 const DEW=span2('collectables.dewdropSecondsLeast','collectables.dewdropSecondsMost'),DEWS=num('collectables.mostDewdrops'),GIFT=span2('collectables.treasureSecondsLeast','collectables.treasureSecondsMost'),GIFTS=num('collectables.mostTreasures');
-const DECOS=group('decorations',['pebbles','log','pot','lantern'],p=>({name:text(p+'.name'),cost:num(p+'.cost')}));
+const DECOS=group('decorations',['pebbles','log','pot','lantern','bridge'],p=>({name:text(p+'.name'),cost:num(p+'.cost')}));
 const GEAR={shovel:{name:'Shovel',about:'Tap or drag over plants, weeds, stumps and decorations to destroy them. Trees need the axe first. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to '+Math.round(SOAKED*100)+'%. A plant left dry shrivels up, then dies.'},axe:{name:'Axe',about:'Tap a tree to cut it down. It leaves a stump, which the shovel can dig out.'}}; // the tool belt
 const GOODS=group('collectables.treasures',['sugar','charm','pearl','honey','glow','amber'],p=>({name:text(p+'.name'),sell:num(p+'.sellsFor')}));
 const itemName=id=>PLANTS[id]?.item||(PLANTS[id]||GOODS[id]).name,seedName=id=>id==='mushroom'?'Mushroom spores':itemName(id)+' seeds';
@@ -204,15 +204,39 @@ const pop=(x,y,text,c='#fff')=>fx.push({x,y,text,c,t:0});
 const cx=x=>GX+x*T+T/2,cy=y=>GY+y*T+T/2;
 const tileOf=(x,y)=>[Math.max(0,Math.min(COLS-1,(x-GX)/T|0)),Math.max(0,Math.min(ROWS-1,(y-GY)/T|0))];
 
+// ---------- Footbridges ----------
+// Bridge tiles side by side join up. A straight run climbs at each end and is level between; corners and junctions are level platforms.
+// Heights are in tiles and don't depend on the ground, so a run can start on land and carry on over water.
+const DIRS=[[1,0],[0,1],[-1,0],[0,-1]],LOW_DECK=.13,HIGH_DECK=.36;
+const climb=u=>LOW_DECK+(HIGH_DECK-LOW_DECK)*Math.sin((u+.5)*Math.PI/2),arch=u=>LOW_DECK+(HIGH_DECK-LOW_DECK)*Math.cos(u*Math.PI); // deck height along a tile, u from -.5 to .5
+function bridge(x,y){ // piece, the way its +x end faces (index in DIRS), and which of its four sides are open to walk through
+ const link=DIRS.map(([a,b])=>at(x+a,y+b)?.d==='bridge'),land=DIRS.map(([a,b],i)=>!link[i]&&!!at(x+a,y+b)&&at(x+a,y+b).t!=='water'),n=link.filter(Boolean).length,i=link.indexOf(true),along=d=>[0,1,2,3].map(k=>k%2===d%2);
+ if(!n){const d=land[1]+land[3]>land[0]+land[2]?1:0;return{piece:'bridge',dir:d,open:along(d)}}
+ if(n===2&&link[(i+2)%4])return{piece:'bridge_mid',dir:i,open:link};
+ if(n===1&&(land[(i+2)%4]||!land.includes(true)))return{piece:'bridge_end',dir:i,open:along(i)};
+ return{piece:'bridge_deck',dir:0,open:link.map((l,k)=>l||land[k]),land};
+}
+function deckAt(px,py){ // height of the bridge deck at a ground point
+ const[x,y]=tileOf(px,py),{piece,dir}=bridge(x,y),[a,b]=DIRS[dir],u=((px-cx(x))*a+(py-cy(y))*b)/T;
+ return piece==='bridge'?arch(u):piece==='bridge_end'?climb(u):HIGH_DECK;
+}
+const dryFoot=t=>t.t!=='water'||t.d==='bridge';
+function canWalk(x,y,d){ // whether a crawler can step from a tile to its neighbour; railings block the way
+ const a=at(x,y),b=at(x+DIRS[d][0],y+DIRS[d][1]);if(!b||!dryFoot(b))return false;
+ return(a.d!=='bridge'||bridge(x,y).open[d])&&(b.d!=='bridge'||bridge(x+DIRS[d][0],y+DIRS[d][1]).open[(d+2)%4]);
+}
+
 // ---------- Bug behaviour ----------
 function route(b,tx,ty){ // breadth-first path so crawlers walk round the water
  const B=BUGS[b.sp],[ax,ay]=tileOf(b.x,b.y),end=[cx(tx)+rnd(-14,14),cy(ty)+rnd(-6,16)];
  if(B.fly)return[end];
+ if(at(tx,ty).d==='bridge'){end[0]=cx(tx);end[1]=cy(ty)}
+ const here=at(ax,ay),stuck=(here.t==='water'||here.d==='bridge')&&!DIRS.some((_,d)=>canWalk(ax,ay,d)); // its bridge was taken away, so it may wade out
  const from={[ax+','+ay]:null},q=[[ax,ay]];
  while(q.length){
   const[x,y]=q.shift();
   if(x===tx&&y===ty){const out=[end];let k=from[x+','+y];while(k&&from[k]){const[a,c]=k.split(',');out.unshift([cx(+a),cy(+c)]);k=from[k]}return out}
-  for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=at(x+dx,y+dy),k=(x+dx)+','+(y+dy);if(n&&!(k in from)&&n.t!=='water'){from[k]=x+','+y;q.push([x+dx,y+dy])}}
+  for(let d=0;d<4;d++){const[dx,dy]=DIRS[d],k=(x+dx)+','+(y+dy);if(!(k in from)&&at(x+dx,y+dy)&&(canWalk(x,y,d)||stuck&&(x===ax&&y===ay||!dryFoot(at(x,y))))){from[k]=x+','+y;q.push([x+dx,y+dy])}}
  }
  return null;
 }
@@ -232,13 +256,13 @@ function choose(b){
  }
  // Tour the things this species cares about, with some free wandering.
  const likes=all.filter(o=>[...B.visit,...B.stay].some(r=>o.t.t===r.id||o.t.p===r.id||o.t.d===r.id));
- for(let i=0;i<12;i++){const o=pick(Math.random()<.7&&likes.length?likes:all);if(!B.fly&&o.t.t==='water')continue;const p=route(b,o.x,o.y);if(p){b.path=p;return}}
+ for(let i=0;i<12;i++){const o=pick(Math.random()<.7&&likes.length?likes:all);if(!B.fly&&!dryFoot(o.t))continue;const p=route(b,o.x,o.y);if(p){b.path=p;return}}
  b.path=[];
 }
 function leave(b){b.state='leave';b.meal=null;b.path=[BUGS[b.sp].fly?[b.x+rnd(-80,80),-60]:[b.x<W/2?-50:W+50,b.y]]}
 function spawn(id,free){ // free visitors come from the developer tools and ignore the visiting needs
  const B=BUGS[id],left=Math.random()<.5;let y=ROWS/2|0;
- for(let i=0;i<20;i++){y=Math.random()*ROWS|0;if(at(left?0:COLS-1,y).t!=='water')break}
+ for(let i=0;i<20;i++){y=Math.random()*ROWS|0;if(dryFoot(at(left?0:COLS-1,y)))break}
  const b={id:S.next++,sp:id,state:'tour',x:B.fly?rnd(150,W-150):left?-30:W+30,y:B.fly?-30:cy(y),path:[[left?cx(0):cx(COLS-1),cy(y)]],ate:{},free:!!free,left:STAY,happy:0,wait:0,make:rnd(20,35),face:left?1:-1};
  S.bugs.push(b);
  if(free){S.seen[id]=1;toast(`${an(B.name)} is touring the garden`)}
@@ -330,15 +354,26 @@ function refusal(x,y){ // why the held item can't go here, or '' if it can
   if(t.t===tool.id)return'';
   if(t.stump||t.weed)return`Dig out the ${t.stump?'stump':WEEDS[t.weed].name.toLowerCase()} first`;
   if(t.p&&!PLANTS[t.p].on.includes(tool.id))return`Remove the ${PLANTS[t.p].name.toLowerCase()} first`;
-  return t.d&&tool.id==='water'?'Remove the decoration first':'';
+  return t.d&&t.d!=='bridge'&&tool.id==='water'?'Remove the decoration first':'';
  }
  if(tool.id==='bucket')return t.p&&!thirsty(t)?`${PLANTS[t.p].name}s don’t need watering`:'';
  if(tool.id==='shovel')return t.p&&PLANTS[t.p].tree?'Cut the tree down with the axe first':'';
  if(tool.id==='axe')return t.p&&!PLANTS[t.p].tree?'The axe only cuts trees':'';
  if(tool.cat!=='plant'&&tool.cat!=='deco')return'';
  if(t.p||t.d||t.stump||t.weed)return'That spot is taken';
- if(tool.cat==='deco')return t.t==='water'?'Decorations need dry ground':'';
+ if(tool.cat==='deco')return t.t==='water'&&tool.id!=='bridge'?'Decorations need dry ground':'';
  const P=PLANTS[tool.id];return P.on.includes(t.t)?'':`${P.name} grows on ${P.on.join(' or ')}`;
+}
+function fill([x0,y0,x1,y1]){ // lays the held terrain over a block of tiles, leaving out any it can't go on
+ const cost=TERRAIN[tool.id].cost;let n=0,why='',short=false;
+ for(let y=y0;y<=y1&&!short;y++)for(let x=x0;x<=x1;x++){
+  const t=at(x,y);if(t.t===tool.id)continue;const no=refusal(x,y);if(no){why=no;continue}
+  if(!dev.money){if(S.coins<cost){short=true;break}S.coins-=cost}
+  t.t=tool.id;t.litter=false;n++;
+ }
+ if(n){dirty=true;if(cost&&!dev.money)pop((cx(x0)+cx(x1))/2,(cy(y0)+cy(y1))/2,'-'+n*cost)}
+ if(short)toast(n?'Your coins ran out before the area was full':`You need ${cost} coin${cost===1?'':'s'} for that`);else if(!n&&why)toast(why);
+ ui();save();
 }
 function harvest(x,y){ // picks a ripe crop, whatever tool is held except the bucket
  const t=at(x,y);if(!t||!ripe(t))return false;
@@ -361,7 +396,7 @@ function use(x,y,drag){
   if(t.p){t.stump=Math.max(.35,t.g);t.p=undefined;t.g=0}
  }else if(tool.id==='shovel'){
   if(why)return no(why);
-  if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
+  if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);const was=t.d;t.d=undefined;if(was==='bridge')for(const b of S.bugs)if(!BUGS[b.sp].fly&&b.state!=='leave'){b.path=[];b.meal=null}}
   else if(t.stump)t.stump=0;
   else if(t.weed)t.weed='';
   else if(t.litter)t.litter=false;
@@ -379,10 +414,15 @@ function sweep(px,py){ // picks up every dewdrop, treasure and fruit within the 
  for(const d of got)if(d.id==='dew'){S.coins+=COINS.dew;pop(d.x,d.y-14,`+${COINS.dew} coins`)}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+itemName(d.id))}
  ui();save();return true;
 }
+function bugAt(sx,sy){ // the bug nearest a screen point, if one is close enough
+ let best=null,near=Math.max(30*cam.z,24);
+ for(const b of S.bugs){const c=project(b.x,b.y,lift3(b)+.2),d=Math.hypot(c.x-sx,c.y-sy);if(d<near){near=d;best=b}}
+ return best;
+}
 function press(px,py){ // drops first, then with nothing held bugs, then tiles
  if(sweep(px,py))return true;
  if(tool.cat==='hand'){
-  const a=project(px,py),b=S.bugs.find(b=>{const c=project(b.x,b.y,lift3(b)+.2);return Math.hypot(c.x-a.x,c.y-a.y)<Math.max(30*cam.z,24)});
+  const a=project(px,py),b=bugAt(a.x,a.y);
   if(b){sel=b.sp;menu='journal';fx.push({x:b.x,y:b.y-44,heart:1,t:0});ui();$('bug-'+sel)?.scrollIntoView({block:'nearest'});return true}
  }
  return false;
@@ -416,9 +456,22 @@ Object.assign(PLANT_MODELS,{
  apple:orchard('#3f8440','#58a35a',one('#d8302c')),
  cherry:orchard('#6a9a45','#86b25a',([x,y,z])=>[-.07,.07].map(k=>['ball','#a3123a',[x+k,y,z],[.14,.14,.14]])),
  orange:orchard('#2c7040','#3f8f4c',one('#f58a1c'))});
+// Footbridge pieces, running along x. An end climbs from -x to +x, and a deck gets rails and steps added on the sides that need them.
+const RED='#c8322b',CAP='#2b2320',postAt=(x,y,z)=>[['box',RED,[x,(y+.36-.2)/2,z],[.08,y+.36+.2,.08]],['ball',CAP,[x,y+.38,z],[.12,.1,.12]]];
+const planks=f=>Array.from({length:6},(_,i)=>{const u=-.5+(i+.5)/6,a=Math.atan((f(u+.08)-f(u-.08))/.16);return['box',i%2?'#b98452':'#a87344',[u,f(u)-.025,0],[.155/Math.cos(a),.05,.72],[0,0,a]]});
+const rails=(f,n)=>[-.38,.38].flatMap(z=>Array.from({length:n},(_,i)=>{const u=-.5+(i+.5)/n,h=.5/n,a=Math.atan((f(u+h)-f(u-h))/(h*2)),w=1/n/Math.cos(a)+.01;return[['box',RED,[u,f(u)+.28,z],[w,.06,.06],[0,0,a]],['box',RED,[u,f(u)+.13,z],[w,.035,.035],[0,0,a]],['box',RED,[u,f(u)-.05,z],[w,.09,.06],[0,0,a]]]}).flat());
+const flat=()=>HIGH_DECK;
+const BRIDGES={
+ bridge:()=>[...planks(arch),...rails(arch,4),...[-.38,.38].flatMap(z=>[-.46,.46].flatMap(x=>postAt(x,arch(x),z)))],
+ bridge_end:()=>[...planks(climb),...rails(climb,3),...[-.38,.38].flatMap(z=>postAt(-.46,climb(-.46),z))],
+ bridge_mid:()=>[...planks(flat),...rails(flat,1),...[-.38,.38].flatMap(z=>postAt(0,HIGH_DECK,z))],
+ bridge_deck:()=>[['box','#a87344',[0,HIGH_DECK-.03,0],[1,.05,1]],...[-.44,.44].flatMap(x=>[-.44,.44].flatMap(z=>postAt(x,HIGH_DECK,z)))],
+ bridge_rail:()=>[['box',RED,[.44,HIGH_DECK+.28,0],[.06,.06,.88]],['box',RED,[.44,HIGH_DECK+.13,0],[.035,.035,.88]],['box',RED,[.47,HIGH_DECK-.05,0],[.06,.09,1]]],
+ bridge_step:()=>[['box','#b98452',[.56,.13,0],[.18,.2,.7]]]};
 // A seed packet with a small picture of the grown plant on it
 const packet=k=>{const n=PLANTS[k].tree?.27:.4;return[['box','#f6ecd2',[0,.3,0],[.5,.6,.06]],['box','#c9a463',[0,.57,0],[.51,.07,.07]],...PLANT_MODELS[k](true).map(([a,c,p,s,q])=>[a,c,[p[0]*n,p[1]*n+.09,p[2]*n*.3+.06],[s[0]*n,s[1]*n,s[2]*n],...(q?[q]:[])])]};
 const MODELS={
+ ...BRIDGES,
  ...Object.fromEntries(Object.keys(PLANTS).map(k=>[k+'_seed',()=>packet(k)])),
  apple_fruit:()=>[['ball','#d8302c',[0,.12,0],[.25,.24,.25]],['cyl','#74492c',[0,.26,0],[.03,.09,.03]],['ball','#4aa548',[.06,.27,0],[.12,.03,.07]]],
  cherry_fruit:()=>[...[-.08,.08].flatMap(x=>[['ball','#a3123a',[x,.08,0],[.16,.16,.16]],['cyl','#4f7d33',[x*.5,.2,0],[.02,.2,.02],[0,0,x*5]]])],
@@ -559,13 +612,13 @@ function glow(x,y,z,size,colour,power){if(glows.count>=256)return;M.makeScale(si
 const mark=new THREE.Group(),markLine=new THREE.MeshBasicMaterial(),bars=[0,1,2,3].map(()=>new THREE.Mesh(SHAPES.box,markLine));
 const markFill=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#e02034',transparent:true,opacity:.45,depthWrite:false}));
 mark.add(...bars,markFill);mark.visible=false;world.add(mark);
-function showMark(spot,bad){
- mark.visible=!!spot;if(!spot)return;
- const[x,y]=cursor,w=Math.max(.03,2.5/(T*cam.z)),r=.47-w/2; // lines stay about 2.5 pixels wide at any zoom
- const h=Math.max(...[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>{const t=at(x+a,y+b);return t?GROUND[t.t][1]:-1})); // level with the highest neighbour, so banks don't hide an edge
- mark.position.set(cx(x)/T,h+.012,cy(y)/T);markLine.color.set(bad?'#ff2f45':'#ffffff');markFill.visible=!!bad;
- bars.forEach((b,i)=>{const s=i%2?1:-1;if(i<2){b.position.set(0,0,s*r);b.scale.set(r*2+w,.01,w)}else{b.position.set(s*r,0,0);b.scale.set(w,.01,r*2-w)}});
- markFill.scale.setScalar(r*2);
+function showMark(spot,bad,area){ // area is a block of tiles about to be filled with terrain
+ mark.visible=!!(spot||area);if(!mark.visible)return;
+ const[x,y,x1,y1]=area||[...cursor,...cursor],w=Math.max(.03,2.5/(T*cam.z)),rx=(x1-x)/2+.47-w/2,rz=(y1-y)/2+.47-w/2; // lines stay about 2.5 pixels wide at any zoom
+ let h=-1;for(let j=y-1;j<=y1+1;j++)for(let i=x-1;i<=x1+1;i++){const t=(i>=x&&i<=x1||j>=y&&j<=y1)&&at(i,j);if(t)h=Math.max(h,GROUND[t.t][1])} // level with the highest neighbour, so banks don't hide an edge
+ mark.position.set((cx(x)+cx(x1))/2/T,h+.012,(cy(y)+cy(y1))/2/T);markLine.color.set(bad?'#ff2f45':'#ffffff');markFill.visible=!!bad;
+ bars.forEach((b,i)=>{const s=i%2?1:-1;if(i<2){b.position.set(0,0,s*rz);b.scale.set(rx*2+w,.01,w)}else{b.position.set(s*rx,0,0);b.scale.set(w,.01,rz*2-w)}});
+ markFill.scale.set(rx*2,1,rz*2);
 }
 
 const tiles3=new THREE.InstancedMesh(SHAPES.box,new THREE.MeshLambertMaterial(),SIZE.max[0]*SIZE.max[1]);
@@ -577,7 +630,7 @@ function paintBed(){ // recolours and raises every tile; cheap enough to redo af
   tiles3.setColorAt(i,tint.set(c).multiplyScalar(((x+y)%2?.96:1.02)+hash(i,3)*.05))});
  tiles3.instanceMatrix.needsUpdate=tiles3.instanceColor.needsUpdate=true;
 }
-const heightAt=(x,y)=>{const t=x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T&&at((x-GX)/T|0,(y-GY)/T|0);return t?GROUND[t.t][1]:LAWN};
+const heightAt=(x,y)=>{const t=x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T&&at((x-GX)/T|0,(y-GY)/T|0);return t?t.d==='bridge'?deckAt(x,y):GROUND[t.t][1]:LAWN};
 function paintScenery(){
  clear(true);const w=W/T,h=H/T,e=EDGE/T,b=LAWN,add=(id,x,z,turn,size)=>stand(id+':still',x,b,z,turn,size);
  for(let x=-14;x<w+14;x+=.47)add('picket',x,.95);
@@ -615,6 +668,10 @@ function nameAt(t){ // a collectable right under the mouse, else what stands on 
  const close=over&&tileOf(over.x,over.y)+''===here&&lying.find(d=>Math.hypot(d.x-over.x,d.y-over.y)<T*.3);
  return close?called(close):t.p?PLANTS[t.p].name:t.d?DECOS[t.d].name:t.weed?WEEDS[t.weed].name:t.stump?'Tree stump':lying.length?called(lying[0]):t.litter?'Leaf litter':'';
 }
+function standBridge(x,y,variant){
+ const{piece,dir,open,land}=bridge(x,y),X=cx(x)/T,Z=cy(y)/T,turn=d=>-d*Math.PI/2;stand(piece+variant,X,0,Z,turn(dir));
+ if(piece==='bridge_deck')for(let d=0;d<4;d++)if(!open[d])stand('bridge_rail'+variant,X,0,Z,turn(d));else if(land[d])stand('bridge_step'+variant,X,0,Z,turn(d));
+}
 const heading=new WeakMap();
 const DAYLIGHT=['#ffffff','#fff3dc'].map(c=>new THREE.Color(c)),MOONLIGHT=['#6f86d8','#8fa4ff'].map(c=>new THREE.Color(c));
 function render(t){
@@ -637,7 +694,8 @@ function render(t){
   if(q.weed)stand(q.weed,X,h,Z,hash(x,y)*6,.35+.75*q.wg,still?0:Math.sin(t*1.6+X*2)*.03);
   if(q.p){const full=ripe(q),tree=PLANTS[q.p].tree,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':full?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),(young?1.2:tree?treeSize(q):1.2*(full?1:.4+.6*q.g))*(1-.4*dry),(still||dry?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
   if(q.litter)stand('litter',X,h,Z,hash(x,y)*6);
-  if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
+  if(q.d==='bridge')standBridge(x,y,'');
+  else if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
  }
  for(const d of S.drops)if(PLANTS[d.id]&&!PLANTS[d.id].fruit)stand(d.id+'_ripe',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,.6);else if(PLANTS[d.id])stand(d.id+'_fruit',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,1.3);else stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
  for(const b of S.bugs){
@@ -646,9 +704,9 @@ function render(t){
   stand(b.state==='home'?b.sp:b.sp+':grey',b.x/T,y+(still?0:fly?Math.sin(t*3+b.id)*.07:moving?Math.abs(Math.sin(t*9+b.id))*.05:0),b.y/T,turn,1.12,still?0:fly?Math.sin(t*22+b.id)*.05:0);
   if(n>0&&b.sp==='firefly')glow(b.x/T,heightAt(b.x,b.y)+.14,b.y/T,b.state==='home'?2.6:1.5,'#c8f050',.35*n);
  }
- const bad=cursor&&!carry&&refusal(...cursor),spot=cursor&&at(...cursor);
- if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d&&!spot.stump&&!spot.weed)stand((tool.cat==='plant'?'sprout':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
- showMark(spot,bad);
+ const area=block(),bad=cursor&&!carry&&!area&&refusal(...cursor),spot=cursor&&at(...cursor);
+ if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d&&!spot.stump&&!spot.weed)if(tool.id==='bridge')standBridge(...cursor,':ghost');else stand((tool.cat==='plant'?'sprout':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
+ showMark(spot,bad,area);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
  gl.render(world,eye);
 
@@ -663,7 +721,11 @@ function render(t){
   const c=project(cx(x),cy(y)-T/2,GROUND[q.t][1]),w=Math.max(16,(project(cx(x)+T/2,cy(y)).x-project(cx(x)-T/2,cy(y)).x)*.8),X=c.x-w/2,Y=c.y-8;
   g.fillStyle='#1d3a2a';g.fillRect(X-1,Y-1,w+2,8);g.fillStyle='#fffaf0';g.fillRect(X,Y,w,6);g.fillStyle='#4fb84a';g.fillRect(X,Y,w*Math.min(1,q.g),6);
  }
- const name=spot&&nameAt(spot);
+ const bug=mouse&&!carry&&!drag?bugAt(mouse.x,mouse.y):null,name=!bug&&!area&&spot&&nameAt(spot);
+ if(bug){ // species, whether it lives here, and how happy a resident is
+  const c=project(bug.x,bug.y,lift3(bug)),home=bug.state==='home',lines=[BUGS[bug.sp].name,home?'Resident':bug.state==='tour'?'Visitor':'Leaving'];if(home)lines.push(`Happiness ${Math.round(bug.joy??wish(bug.sp))}%`);
+  lines.forEach((s,i)=>{g.font=`800 ${i?13:15}px Nunito,sans-serif`;words(s,c.x,Math.min(c.y+26,a.h-70)+i*17,'#fff')});
+ }
  if(name){ // what the mouse is on, with the water meter of a plant that needs watering
   const c=project(cx(cursor[0]),cy(cursor[1])+T/2,GROUND[spot.t][1]),w=84,x=c.x-w/2,y=c.y+28;
   g.font='800 15px Nunito,sans-serif';words(name,c.x,c.y+20,'#fff');
@@ -699,8 +761,9 @@ const btn=(id,data,text,on)=>`<button id="${id}" ${data}${on===undefined?'':` ar
 const PACK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V10a7 7 0 0 1 14 0v11zM9 4V2h6v2M8 21v-7h8v7M8 17h8M9 9h6"/></svg>',BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10 5v5h4V5M4 10v8h6v-8M15 10v10M18 10v6"/></svg>',BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
- if(tool.cat==='terrain')return'Drag across the garden to paint. Plants near water grow faster and need watering less often.';
+ if(tool.cat==='terrain')return'Drag across the garden to paint, or double-click and drag to fill an area. Plants near water grow faster and need watering less often.';
  if(tool.cat==='plant'){const P=PLANTS[tool.id];const wet=P.water?' of being watered':'';return P.tree?`An ${P.name.toLowerCase()} grows on ${P.on.join(' or ')} and is fully grown after about ${P.grow} seconds${wet}. Then it ${P.water?'needs water less often and ':''}bears fruit every ${BEAR} seconds, which sells for ${P.sell}.`.replace('An cherry','A cherry'):`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${wet} and sells for ${P.sell}. It regrows after harvest.`}
+ if(tool.id==='bridge')return'Tap water or dry ground to place it. Bridges next to each other join into a longer one, and walking bugs can cross them. Digging one up returns half the price.';
  return tool.cat==='deco'?'Tap dry ground to place it. Digging it up returns half the price.':'Pick something, then tap the garden to place it.';
 }
 const VIEWS={
@@ -817,7 +880,9 @@ function crown(px,py,x,y){
  return null;
 }
 const where=(px,py)=>{const{x,y}=ground(px,py);return{x,y,tile:crown(px,py,x,y)||(x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T?tileOf(x,y):null)}};
-const fingers=new Map();let drag=null,pinch=0;
+const fingers=new Map();let drag=null,pinch=0,tap={at:-1e9,tile:''}; // tap is the last quick click while holding terrain
+// A double click that is held and dragged marks out a block of terrain, laid when the button is let go
+const block=()=>{if(!drag?.area)return null;const[a,b]=drag.area,[c,d]=drag.end;return[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)]};
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 const DAYRATE=KEY+'-day';let dayRate=num('settings.daySpeed',0,10);{const n=parseFloat(chosen(DAYRATE,dayRate));if(n>=0&&n<=10)dayRate=n}
 const dayText=()=>{if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
@@ -870,7 +935,7 @@ function edgeScroll(dt){
  const px=near(w-mouse.x,zx)-near(mouse.x,zx),py=near(h-mouse.y,zy)-near(mouse.y,zt);if(!px&&!py){edgeT=0;return}
  if((edgeT+=dt)<.15)return; // a short pause, so crossing to a button doesn't nudge the view
  const x=cam.x,y=cam.y;const v=1100*scrollRate*dt/cam.z;cam.x+=px*v;cam.y+=py*v;clampCam();if(cam.x===x&&cam.y===y)return;
- const p=where(mouse.x,mouse.y);cursor=p.tile;if(drag?.moved)brush(p,true);
+ const p=where(mouse.x,mouse.y);cursor=p.tile;if(drag?.area)drag.end=tileOf(p.x,p.y);else if(drag?.moved)brush(p,true);
 }
 const track=e=>{mouse=e.pointerType==='mouse'?{x:e.clientX,y:e.clientY}:null};
 window.addEventListener('blur',()=>{mouse=null});
@@ -896,7 +961,8 @@ cv.addEventListener('pointerdown',e=>{
  const button=isRight(e)?2:e.button;
  drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!button,button,done:new Set()};
  const p=where(e.clientX,e.clientY);cursor=p.tile;
- if(drag.paint&&e.pointerType==='mouse'){if(sweep(p.x,p.y))drag.done.add(p.tile+'');brush(p)} // touch waits, in case a second finger lands
+ if(drag.paint&&tool.cat==='terrain'&&p.tile&&e.timeStamp-tap.at<400&&tap.tile===p.tile+'')drag.area=drag.end=p.tile;
+ else if(drag.paint&&e.pointerType==='mouse'){if(sweep(p.x,p.y))drag.done.add(p.tile+'');brush(p)} // touch waits, in case a second finger lands
 });
 cv.addEventListener('pointermove',e=>{
  track(e);
@@ -905,14 +971,16 @@ cv.addEventListener('pointermove',e=>{
  const dx=e.clientX-f.x,dy=e.clientY-f.y;f.x=e.clientX;f.y=e.clientY;
  if(fingers.size===2&&pinch){const n=span();shift(pinch.x,pinch.y,n.x,n.y);zoom(n.d/pinch.d,n.x,n.y);pinch=n;return}
  if(!drag)return;
- if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8){drag.moved=true;if(drag.paint)brush(where(drag.x,drag.y));else shift(drag.x,drag.y,e.clientX-dx,e.clientY-dy)}
- if(drag.paint){cursor=p.tile;if(drag.moved)brush(p,true)}
+ if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8){drag.moved=true;if(drag.area);else if(drag.paint)brush(where(drag.x,drag.y));else shift(drag.x,drag.y,e.clientX-dx,e.clientY-dy)}
+ if(drag.area){cursor=p.tile;drag.end=tileOf(p.x,p.y)}
+ else if(drag.paint){cursor=p.tile;if(drag.moved)brush(p,true)}
  else if(drag.moved){cursor=null;shift(e.clientX-dx,e.clientY-dy,e.clientX,e.clientY);clampCam()}
 });
 function lift(e){
  if(!fingers.delete(e.pointerId))return;
  if(fingers.size<2)pinch=0;
- if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint){if(e.pointerType!=='mouse'&&!sweep(p.x,p.y))brush(p)}else if(!press(p.x,p.y)&&p.tile)use(...p.tile)}
+ if(drag&&!fingers.size&&e.type==='pointerup'&&drag.area)fill(block());
+ else if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint){tap={at:e.timeStamp,tile:p.tile+''};if(e.pointerType!=='mouse'&&!sweep(p.x,p.y))brush(p)}else if(!press(p.x,p.y)&&p.tile)use(...p.tile)}
  if(drag?.button===2&&!fingers.size&&e.type==='pointerup'&&!drag.moved)putAway();
  if(!fingers.size)drag=null;
  if(e.pointerType!=='mouse')cursor=null;
