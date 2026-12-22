@@ -112,10 +112,27 @@ const PLANTS={ // grow = seconds to ripen (faster near water), water = needs wat
  strawberry:{name:'Strawberry',cost:8,sell:6,grow:40,water:1,fruit:1,on:['soil','grass']},
  mushroom:{name:'Mushroom',cost:10,sell:7,grow:45,on:['moss']},
  reed:{name:'Reed',cost:9,sell:6,grow:40,on:['water']},
- sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,water:1,on:['soil','grass']}};
+ sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,water:1,on:['soil','grass']},
+ // Trees need water only until they are grown. Then they stay, and bear a new fruit every BEAR seconds. item = what they give.
+ apple:{name:'Apple tree',item:'Apple',cost:30,sell:10,grow:120,water:1,fruit:1,tree:1,on:['soil','grass']},
+ cherry:{name:'Cherry tree',item:'Cherry',cost:40,sell:13,grow:150,water:1,fruit:1,tree:1,on:['soil','grass']},
+ orange:{name:'Orange tree',item:'Orange',cost:50,sell:16,grow:180,water:1,fruit:1,tree:1,on:['soil','grass']}};
+const BEAR=45;
+const WEEDS={ // come up by themselves on empty tiles, and grow without water
+ dandelion:{name:'Dandelion',grow:40,on:['soil','grass']},
+ thistle:{name:'Thistle',grow:70,on:['soil','grass']},
+ nettle:{name:'Nettle',grow:55,on:['soil','moss']},
+ crabgrass:{name:'Crabgrass',grow:30,on:['soil','grass','sand']}};
+// Happiness runs from 0 to 100. It drifts towards how much of its wish list a bug's garden has, less GRUMP for each weed.
+// A resident below LOW for PATIENCE seconds moves out.
+const GRUMP=6,LOW=30,PATIENCE=90;
 const DECOS={pebbles:{name:'Pebbles',cost:12},log:{name:'Mossy log',cost:25},pot:{name:'Clay pot',cost:30},lantern:{name:'Lantern',cost:40}};
-const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to 80%. A plant left dry shrivels up, then dies.'}}; // the tool belt
+const GEAR={shovel:{name:'Shovel',about:'Tap or drag over plants, weeds, stumps and decorations to destroy them. Trees need the axe first. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to 80%. A plant left dry shrivels up, then dies.'},axe:{name:'Axe',about:'Tap a tree to cut it down. It leaves a stump, which the shovel can dig out.'}}; // the tool belt
 const GOODS={sugar:{name:'Sugar grain',sell:5},charm:{name:'Spotted charm',sell:8},pearl:{name:'Dirt pearl',sell:10},honey:{name:'Honey drop',sell:16},glow:{name:'Glow dust',sell:20},amber:{name:'Amber chip',sell:30}};
+const itemName=id=>PLANTS[id]?.item||(PLANTS[id]||GOODS[id]).name,seedName=id=>id==='mushroom'?'Mushroom spores':itemName(id)+' seeds';
+const thirsty=t=>!!t.p&&!!PLANTS[t.p].water&&!(PLANTS[t.p].tree&&t.g>=1),ripe=t=>!!t.p&&t.g>=1&&(!PLANTS[t.p].tree||t.f>=1);
+const spend=t=>{t.r=0;if(PLANTS[t.p].tree)t.f=0;else t.g=.35}; // after its crop is taken or falls
+const treeSize=t=>.3+.8*t.g;
 const need=(k,id,n)=>({k,id,n});
 const BUGS={
  ladybug:{name:'Ladybug',makes:'charm',speed:42,visit:[need('terrain','grass',12)],stay:[need('terrain','grass',18),need('plant','clover',3)]},
@@ -221,7 +238,8 @@ function addResident(id){
  toast(`${BUGS[id].name} added as a resident`);save();
 }
 function stepBug(b,dt){
- const B=BUGS[b.sp];
+ const B=BUGS[b.sp],aim=mood[b.sp]??=wish(b.sp);
+ b.joy??=aim;b.joy+=Math.max(-1.5*dt,Math.min(1.5*dt,aim-b.joy));
  if(b.wait>0)b.wait-=dt;
  else if(b.path.length){
   const[tx,ty]=b.path[0],dx=tx-b.x,dy=ty-b.y,d=Math.hypot(dx,dy),m=B.speed*dt;
@@ -232,7 +250,7 @@ function stepBug(b,dt){
      const t=at(...b.meal),eats=id=>B.stay.some(r=>r.k==='ate'&&r.id===id),yum=id=>{b.ate[id]=(b.ate[id]||0)+1;pop(b.x,b.y-40,'Yum!')};
      const d=S.drops.find(d=>PLANTS[d.id]&&eats(d.id)&&tileOf(d.x,d.y)+''===b.meal+'');
      if(d){S.drops=S.drops.filter(o=>o!==d);yum(d.id)}
-     else if(t.p&&t.g>=1&&!PLANTS[t.p].fruit&&eats(t.p)){t.g=.35;yum(t.p)}
+     else if(t.p&&t.g>=1&&!PLANTS[t.p].fruit&&eats(t.p)){spend(t);yum(t.p)}
      b.meal=null}}
   }else{b.x+=dx/d*m;b.y+=dy/d*m}
  }else if(b.state==='leave')b.gone=true;
@@ -246,19 +264,28 @@ function stepBug(b,dt){
   }else b.happy=0;
   if(b.state==='tour'&&!dev.freeze&&(b.left<=0||!(b.free||met(B.visit.filter(r=>r.k!=='night'),b)))){S.cool[b.sp]=15;toast(`The ${B.name.toLowerCase()} left the garden`);leave(b)}
  }else if(b.state==='home'){
+  b.low=b.joy<LOW?(b.low||0)+dt:0;
+  if(b.low>PATIENCE){S.cool[b.sp]=15;toast(`An unhappy ${B.name.toLowerCase()} moved out`);leave(b);return}
   b.make-=dt;
   if(b.make<=0){b.make=rnd(35,50);if(S.drops.filter(d=>!PLANTS[d.id]&&!d.placed).length<14)S.drops.push({x:Math.max(GX+12,Math.min(W-GX-12,b.x)),y:Math.max(GY+16,b.y+6),id:B.makes})}
  }
+}
+let moodIn=0;const mood={}; // the happiness each species is heading for, worked out once a second
+function wish(sp){
+ const B=BUGS[sp],list=[...B.visit,...B.stay].filter(r=>r.k!=='ate'&&r.k!=='night');
+ return Math.max(0,100*list.reduce((a,r)=>a+Math.min(1,have(r)/r.n),0)/list.length-Math.min(80,GRUMP*S.tiles.filter(t=>t.weed).length));
 }
 function step(dt){
  S.time+=dt*dayRate; // only day and night use this clock
  const fast=homes('ladybug')?1.15:1;
  S.tiles.forEach((t,i)=>{
+  if(t.weed&&t.wg<1)t.wg=Math.min(1,t.wg+dt/WEEDS[t.weed].grow);
   if(!t.p)return;const P=PLANTS[t.p],x=i%COLS,y=i/COLS|0;
-  if(P.water){t.w=Math.max(0,(t.w??.5)-dt/DRY);if(t.over&&t.w<=.8)t.over=false;
+  if(thirsty(t)){t.w=Math.max(0,(t.w??.5)-dt/DRY);if(t.over&&t.w<=.8)t.over=false;
    t.dry=t.w?0:(t.dry||0)+dt;if(t.dry>=WILT+DIE){t.p=undefined;t.g=t.dry=0;t.litter=true;return}} // plants from older saves start half full
   if(t.g>=1){
-   if(P.fruit&&(t.r=(t.r||0)+dt)>=FALL){t.r=0;t.g=.35;S.drops.push({x:cx(x)+(Math.random()<.5?-1:1)*rnd(16,24),y:cy(y)+rnd(18,24),id:t.p})}
+   if(P.tree){t.dry=0;t.over=false;t.f=Math.min(1,(t.f||0)+dt/BEAR)}
+   if(P.fruit&&ripe(t)&&(t.r=(t.r||0)+dt)>=FALL&&S.drops.filter(d=>d.id===t.p&&tileOf(d.x,d.y)+''===x+','+y).length<3){spend(t);S.drops.push({x:cx(x)+(Math.random()<.5?-1:1)*rnd(16,24),y:cy(y)+rnd(18,24),id:t.p})}
    return;
   }
   t.r=0;if(P.water&&(!t.w||t.over))return;
@@ -271,6 +298,11 @@ function step(dt){
   if(ok.length)spawn(pick(newer.length?newer:ok));
  }
  if((S.dew-=dt)<=0){S.dew=rnd(18,28);if(S.drops.filter(d=>d.id==='dew').length<4)S.drops.push({x:cx(Math.random()*COLS|0),y:cy(Math.random()*ROWS|0),id:'dew'})}
+ if((S.weeds=(S.weeds??60)-dt)<=0){S.weeds=rnd(40,70); // up to one tile in 25 can have a weed
+  const kind=pick(Object.keys(WEEDS)),room=S.tiles.filter(t=>!t.p&&!t.d&&!t.stump&&!t.weed&&WEEDS[kind].on.includes(t.t));
+  if(room.length&&S.tiles.filter(t=>t.weed).length<S.tiles.length/25)Object.assign(pick(room),{weed:kind,wg:0});
+ }
+ if((moodIn-=dt)<=0){moodIn=1;for(const b of S.bugs)mood[b.sp]=wish(b.sp)}
  for(const b of S.bugs)stepBug(b,dt);
  S.bugs=S.bugs.filter(b=>!b.gone);
 }
@@ -280,18 +312,21 @@ function refusal(x,y){ // why the held item can't go here, or '' if it can
  const t=at(x,y);if(!t)return'';
  if(tool.cat==='terrain'){
   if(t.t===tool.id)return'';
+  if(t.stump||t.weed)return`Dig out the ${t.stump?'stump':WEEDS[t.weed].name.toLowerCase()} first`;
   if(t.p&&!PLANTS[t.p].on.includes(tool.id))return`Remove the ${PLANTS[t.p].name.toLowerCase()} first`;
   return t.d&&tool.id==='water'?'Remove the decoration first':'';
  }
- if(tool.id==='bucket')return t.p&&!PLANTS[t.p].water?`${PLANTS[t.p].name}s don’t need watering`:'';
+ if(tool.id==='bucket')return t.p&&!thirsty(t)?`${PLANTS[t.p].tree?'Grown trees':PLANTS[t.p].name+'s'} don’t need watering`:'';
+ if(tool.id==='shovel')return t.p&&PLANTS[t.p].tree?'Cut the tree down with the axe first':'';
+ if(tool.id==='axe')return t.p&&!PLANTS[t.p].tree?'The axe only cuts trees':'';
  if(tool.cat!=='plant'&&tool.cat!=='deco')return'';
- if(t.p||t.d)return'That spot is taken';
+ if(t.p||t.d||t.stump||t.weed)return'That spot is taken';
  if(tool.cat==='deco')return t.t==='water'?'Decorations need dry ground':'';
  const P=PLANTS[tool.id];return P.on.includes(t.t)?'':`${P.name} grows on ${P.on.join(' or ')}`;
 }
 function harvest(x,y){ // picks a ripe crop, whatever tool is held except the bucket
- const t=at(x,y);if(!t?.p||t.g<1)return false;
- S.basket[t.p]=(S.basket[t.p]||0)+1;t.g=.35;pop(cx(x),cy(y)-30,'+1 '+PLANTS[t.p].name);return true;
+ const t=at(x,y);if(!t||!ripe(t))return false;
+ S.basket[t.p]=(S.basket[t.p]||0)+1;spend(t);pop(cx(x),cy(y)-30,'+1 '+itemName(t.p));return true;
 }
 function use(x,y,drag){
  const t=at(x,y);if(!t)return;const picked=tool.id!=='bucket'&&harvest(x,y);if(picked){ui();save()}
@@ -305,13 +340,19 @@ function use(x,y,drag){
  }else if(tool.id==='bucket'){
   if(why)return no(why);
   if(t.p){t.w=Math.min(1,(t.w??.5)+POUR);t.dry=0;if(t.w>=1)t.over=true}
+ }else if(tool.id==='axe'){
+  if(why)return no(why);
+  if(t.p){t.stump=Math.max(.35,t.g);t.p=undefined;t.g=0}
  }else if(tool.id==='shovel'){
+  if(why)return no(why);
   if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
+  else if(t.stump)t.stump=0;
+  else if(t.weed)t.weed='';
   else if(t.litter)t.litter=false;
   else if(t.t!=='soil'){t.t='soil';spots.push([x,y])}
  }else{
   if(why)return no(why);
-  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=t.w=t.r=t.dry=0;t.over=t.litter=false}}
+  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=t.w=t.r=t.f=t.dry=0;t.over=t.litter=false}}
   else if(pay(DECOS[tool.id].cost)){t.d=tool.id;t.litter=false}
  }
  ui();save();
@@ -319,7 +360,7 @@ function use(x,y,drag){
 function sweep(px,py){ // picks up every dewdrop, treasure and fruit within the pick-up distance of a click, whatever tool is held
  const r=pickup*T,got=S.drops.filter(d=>Math.hypot(d.x-px,d.y-py)<r);if(!got.length)return false;
  S.drops=S.drops.filter(d=>!got.includes(d));
- for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+(PLANTS[d.id]||GOODS[d.id]).name)}
+ for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+itemName(d.id))}
  ui();save();return true;
 }
 function press(px,py){ // drops first, then with nothing held bugs, then tiles
@@ -336,7 +377,7 @@ function sell(id,all){const n=all?S.basket[id]:1;if(!S.basket[id])return;S.baske
 // ---------- 3D assets: placeholders made of simple shapes ----------
 // Units: 1 = one tile. Models stand on y=0, centred on x=z=0; bugs face +x.
 // To use your own model, save it as a .glb next to this page and name it here. Anything not listed keeps its placeholder.
-// Names: every key in MODELS. Plants also have a ripe version, e.g. 'clover' and 'clover_ripe'.
+// Names: every key in MODELS. Plants also have a ripe version, a seed packet and sometimes a fruit, e.g. 'apple', 'apple_ripe', 'apple_seed' and 'apple_fruit'.
 const MODEL_FILES={
  // tree:'models/tree.glb', ladybug:'models/ladybug.glb', clover_ripe:'models/clover-ripe.glb',
 };
@@ -351,7 +392,27 @@ const LEAF='#3fa04c',PLANT_MODELS={
  mushroom:r=>[[0,0,1],[-.24,.12,.6],[.22,.16,.5]].flatMap(([x,z,k])=>[['cyl','#f6ead2',[x,.17*k,z],[.17*k,.34*k,.17*k]],['dome',r?'#d9413b':'#c98d76',[x,.3*k,z],[.52*k,.5*k,.52*k]],...(r?ring(4,.14*k,(a,b)=>['ball','#fff',[x+a,.49*k,z+b],[.09*k,.06*k,.09*k]]):[])]),
  reed:r=>[[-.18,.05,.7],[0,-.08,.95],[.17,.08,.78]].flatMap(([x,z,h])=>[['cyl','#5fa347',[x,h/2,z],[.05,h,.05]],['cone','#6cb04c',[x+.07,h*.3,z],[.08,h*.6,.08],[0,0,-.25]],...(r?[['cyl','#7a4526',[x,h,z],[.12,.28,.12]]]:[])]),
  sunflower:r=>[['cyl','#3a8a3c',[0,.4,0],[.07,.8,.07]],['ball','#4aa548',[.16,.3,0],[.3,.06,.16],[0,0,.4]],['ball','#4aa548',[-.16,.4,0],[.3,.06,.16],[0,0,-.4]],['cyl',r?'#ffc527':'#8dbb3a',[0,.82,.04],r?[.56,.06,.56]:[.3,.08,.3],[.6,0,0]],['ball','#6b3b1f',[0,.84,.07],r?[.27,.12,.27]:[.14,.1,.14],[.6,0,0]]]};
+// Fruit trees, with fruit on them when ripe
+const FRUITS=[[.3,.88,.3],[-.32,.95,.24],[-.02,.72,.44],[.14,1.3,.2],[-.16,1.3,-.06],[.42,.95,-.1]];
+const orchard=(dark,light,fruit)=>r=>[['cyl','#74492c',[0,.3,0],[.16,.6,.16]],['ball',dark,[0,.86,0],[.96,.8,.96]],['ball',light,[.05,1.14,.02],[.64,.5,.64]],...(r?FRUITS.flatMap(fruit):[])];
+const one=c=>p=>[['ball',c,p,[.21,.21,.21]]];
+Object.assign(PLANT_MODELS,{
+ apple:orchard('#3f8440','#58a35a',one('#d8302c')),
+ cherry:orchard('#6a9a45','#86b25a',([x,y,z])=>[-.07,.07].map(k=>['ball','#a3123a',[x+k,y,z],[.14,.14,.14]])),
+ orange:orchard('#2c7040','#3f8f4c',one('#f58a1c'))});
+// A seed packet with a small picture of the grown plant on it
+const packet=k=>{const n=PLANTS[k].tree?.27:.4;return[['box','#f6ecd2',[0,.3,0],[.5,.6,.06]],['box','#c9a463',[0,.57,0],[.51,.07,.07]],...PLANT_MODELS[k](true).map(([a,c,p,s,q])=>[a,c,[p[0]*n,p[1]*n+.09,p[2]*n*.3+.06],[s[0]*n,s[1]*n,s[2]*n],...(q?[q]:[])])]};
 const MODELS={
+ ...Object.fromEntries(Object.keys(PLANTS).map(k=>[k+'_seed',()=>packet(k)])),
+ apple_fruit:()=>[['ball','#d8302c',[0,.12,0],[.25,.24,.25]],['cyl','#74492c',[0,.26,0],[.03,.09,.03]],['ball','#4aa548',[.06,.27,0],[.12,.03,.07]]],
+ cherry_fruit:()=>[...[-.08,.08].flatMap(x=>[['ball','#a3123a',[x,.08,0],[.16,.16,.16]],['cyl','#4f7d33',[x*.5,.2,0],[.02,.2,.02],[0,0,x*5]]])],
+ orange_fruit:()=>[['ball','#f58a1c',[0,.12,0],[.25,.24,.25]],['ball','#3f8f4c',[.03,.25,0],[.13,.03,.08]]],
+ stump:()=>[['cyl','#74492c',[0,.09,0],[.36,.18,.36]],['cyl','#dcb27c',[0,.185,0],[.31,.02,.31]],['cyl','#b98a55',[0,.198,0],[.14,.01,.14]],...ring(4,.2,(x,z)=>['ball','#74492c',[x,.03,z],[.17,.09,.17]])],
+ axe:()=>[['cyl','#b07a45',[0,.45,0],[.08,.9,.08]],['box','#9aa5ad',[.1,.78,0],[.26,.2,.08]],['box','#d3dbe0',[.26,.78,0],[.08,.3,.05]]],
+ dandelion:()=>[...ring(6,.15,(x,z,i)=>['ball','#6f9a35',[x,.05,z],[.26,.05,.09],[0,-i*1.047,.2]]),['cyl','#8fae4e',[0,.2,0],[.03,.36,.03]],['ball','#ffd21f',[0,.4,0],[.21,.12,.21]]],
+ thistle:()=>[['cyl','#6b8a55',[0,.28,0],[.05,.56,.05]],...[0,1,2,3].map(i=>['cone','#7d9c66',[Math.cos(i*1.8)*.12,.14+i*.09,Math.sin(i*1.8)*.12],[.08,.28,.08],[Math.sin(i*1.8)*1.2,0,-Math.cos(i*1.8)*1.2]]),['ball','#6b8a55',[0,.57,0],[.2,.18,.2]],['cone','#a24fc0',[0,.69,0],[.22,.2,.22],[Math.PI,0,0]]],
+ nettle:()=>[[-.12,.06,.8],[.1,-.05,1],[.03,.15,.65]].flatMap(([x,z,k])=>[['cyl','#4c6b2e',[x,.27*k,z],[.04,.54*k,.04]],...[.2,.36,.5].flatMap(h=>[-1,1].map(d=>['ball','#5d8236',[x+d*.08,h*k,z],[.2,.04,.1],[0,0,d*.35]]))]),
+ crabgrass:()=>ring(9,.12,(x,z,i)=>['cone',i%2?'#9aa83c':'#83953a',[x*1.3,.13,z*1.3],[.06,.36,.06],[z*5,0,-x*5]]),
  sprout:()=>[['cyl',LEAF,[0,.08,0],[.05,.16,.05]],['ball','#6cc05a',[.09,.17,0],[.18,.05,.1],[0,0,.4]],['ball','#6cc05a',[-.09,.17,0],[.18,.05,.1],[0,0,-.4]]],
  ...Object.fromEntries(Object.entries(PLANT_MODELS).flatMap(([k,f])=>[[k,()=>f(false)],[k+'_ripe',()=>f(true)]])),
  litter:()=>[[-.22,.1,'#9a6a35',.4],[.12,-.2,'#b98443',1.7],[.24,.14,'#7f5328',2.9],[-.06,.26,'#a8763a',4],[-.14,-.18,'#8a5c2d',5.1],[.02,.02,'#c0914e',.9]].map(([x,z,c,a],i)=>['ball',c,[x,.03+i*.008,z],[.26,.04,.14],[0,a,.12]]),
@@ -543,8 +604,10 @@ function render(t){
  lineSize.value.set(a.w,a.h,Math.max(.6,Math.min(2.5,T*cam.z*.035)));
  clear(false);glows.count=0;
  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-  const q=S.tiles[y*COLS+x];if(!q.p&&!q.d&&!q.litter)continue;const X=cx(x)/T,Z=cy(y)/T,h=GROUND[q.t][1];
-  if(q.p){const ripe=q.g>=1,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':ripe?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),(young?1.2:1.2*(ripe?1:.4+.6*q.g))*(1-.4*dry),(still||dry?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
+  const q=S.tiles[y*COLS+x];if(!q.p&&!q.d&&!q.litter&&!q.stump&&!q.weed)continue;const X=cx(x)/T,Z=cy(y)/T,h=GROUND[q.t][1];
+  if(q.stump)stand('stump',X,h,Z,hash(x,y)*6,.6+.6*q.stump);
+  if(q.weed)stand(q.weed,X,h,Z,hash(x,y)*6,.35+.75*q.wg,still?0:Math.sin(t*1.6+X*2)*.03);
+  if(q.p){const full=ripe(q),tree=PLANTS[q.p].tree,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':full?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),(young?1.2:tree?treeSize(q):1.2*(full?1:.4+.6*q.g))*(1-.4*dry),(still||dry?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
   if(q.litter)stand('litter',X,h,Z,hash(x,y)*6);
   if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
  }
@@ -556,7 +619,7 @@ function render(t){
   if(n>0&&b.sp==='firefly')glow(b.x/T,heightAt(b.x,b.y)+.14,b.y/T,b.state==='home'?2.6:1.5,'#c8f050',.35*n);
  }
  const bad=cursor&&!carry&&refusal(...cursor),spot=cursor&&at(...cursor);
- if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
+ if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d&&!spot.stump&&!spot.weed)stand((tool.cat==='plant'?'sprout':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
  showMark(spot,bad);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
  gl.render(world,eye);
@@ -572,7 +635,7 @@ function render(t){
   const c=project(cx(x),cy(y)-T/2,GROUND[q.t][1]),w=Math.max(16,(project(cx(x)+T/2,cy(y)).x-project(cx(x)-T/2,cy(y)).x)*.8),X=c.x-w/2,Y=c.y-8;
   g.fillStyle='#1d3a2a';g.fillRect(X-1,Y-1,w+2,8);g.fillStyle='#fffaf0';g.fillRect(X,Y,w,6);g.fillStyle='#4fb84a';g.fillRect(X,Y,w*Math.min(1,q.g),6);
  }
- if(spot?.p&&PLANTS[spot.p].water){ // name and water meter under the plant the mouse is on
+ if(spot&&thirsty(spot)){ // name and water meter under the plant the mouse is on
   const c=project(cx(cursor[0]),cy(cursor[1])+T/2,GROUND[spot.t][1]),w=84,x=c.x-w/2,y=c.y+28;
   g.font='800 15px Nunito,sans-serif';words(PLANTS[spot.p].name,c.x,c.y+20,'#fff');
   g.fillStyle='#1d3a2a';g.fillRect(x-2,y-2,w+4,14);g.fillStyle='#fffaf0';g.fillRect(x,y,w,10);g.fillStyle='#2f9fd0';g.fillRect(x,y,w*(spot.w??.5),10);
@@ -589,7 +652,7 @@ const icons={};let booth=null;
 function icon(key,mode){
  const id=key+mode;if(icons[id])return icons[id];if(!gl)return'';
  if(!booth){booth={gl:new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true}),set:new THREE.Scene(),eye:new THREE.PerspectiveCamera(25,1,.1,50)};booth.gl.setSize(128,128,false);const l=new THREE.DirectionalLight('#fff3dc',2.3);l.position.set(-2,5,4);booth.set.add(new THREE.HemisphereLight('#fff','#9aa77c',1.8),l)}
- const o=build(PLANTS[key]?key+'_ripe':key,mode==='unseen'?'flat':mode==='seen'?'grey':''),box=new THREE.Box3().setFromObject(o),c=box.getCenter(new THREE.Vector3()),r=box.getSize(new THREE.Vector3()).length()/2;
+ const o=build(PLANTS[key]?key+(PLANTS[key].tree?'_fruit':'_ripe'):key,mode==='unseen'?'flat':mode==='seen'?'grey':''),box=new THREE.Box3().setFromObject(o),c=box.getCenter(new THREE.Vector3()),r=box.getSize(new THREE.Vector3()).length()/2;
  const k=r/Math.sin(12.5*Math.PI/180)*.88;booth.eye.position.set(c.x+k*.25,c.y+k*.55,c.z+k*.8);booth.eye.lookAt(c);
  booth.set.add(o);booth.gl.render(booth.set,booth.eye);booth.set.remove(o);return icons[id]=booth.gl.domElement.toDataURL();
 }
@@ -600,31 +663,31 @@ async function loadModels(){ // fetches the files named in MODEL_FILES; a missin
 }
 
 // ---------- Interface ----------
-const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS,gear:GEAR},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={belt:'Tool belt',shop:'Shop',inventory:'Inventory',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
+const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS,gear:GEAR},SHOP={terrain:'Terrain',plant:'Seeds',deco:'Decor',sell:'Sell'},TITLES={belt:'Tool belt',shop:'Shop',inventory:'Inventory',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
 const put=(el,html)=>{if(el._h===html)return;const f=document.activeElement?.id;el._h=html;el.innerHTML=html;if(f&&document.activeElement===document.body)$(f)?.focus()};
 const btn=(id,data,text,on)=>`<button id="${id}" ${data}${on===undefined?'':` aria-pressed="${!!on}"`}>${text}</button>`;
 const PACK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V10a7 7 0 0 1 14 0v11zM9 4V2h6v2M8 21v-7h8v7M8 17h8M9 9h6"/></svg>',BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10 5v5h4V5M4 10v8h6v-8M15 10v10M18 10v6"/></svg>',BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint. Crops within two tiles of water grow faster.';
- if(tool.cat==='plant'){const P=PLANTS[tool.id];return`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${P.water?' of being watered':''} and sells for ${P.sell}. It regrows after harvest.`}
+ if(tool.cat==='plant'){const P=PLANTS[tool.id];const wet=P.water?' of being watered':'';return P.tree?`An ${P.name.toLowerCase()} grows on ${P.on.join(' or ')} and is fully grown after about ${P.grow} seconds${wet}. Then it needs no water and bears fruit every ${BEAR} seconds, which sells for ${P.sell}.`.replace('An cherry','A cherry'):`${P.name} grows on ${P.on.join(' or ')}, ripens in about ${P.grow} seconds${wet} and sells for ${P.sell}. It regrows after harvest.`}
  return tool.cat==='deco'?'Tap dry ground to place it. Digging it up returns half the price.':'Pick something, then tap the garden to place it.';
 }
 const VIEWS={
  belt(){return`<div class="items">${Object.entries(GEAR).map(([k,o])=>btn('i-'+k,`data-cat="gear" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}`,tool.id===k)).join('')}</div><p class="note">${tool.cat==='gear'?GEAR[tool.id].about+' Tap the tool again to put it away.':'Pick a tool, then tap the garden to use it.'}</p>`},
  shop(){
   const n=Object.values(S.basket).reduce((a,b)=>a+b,0),tabs=`<div class="row">${Object.entries(SHOP).map(([k,v])=>btn('s-'+k,`data-shop="${k}"`,k==='sell'&&n?`${v} (${n})`:v,shopTab===k)).join('')}</div>`;
-  if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
+  if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(shopTab==='plant'?k+'_seed':k,'')}">${shopTab==='plant'?seedName(k):o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
   const ids=Object.keys(S.basket),sum=ids.reduce((a,k)=>a+S.basket[k]*value(k),0);
-  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good"><img alt="" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join(''):'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
+  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good"><img alt="" src="${icon(k,'')}"><span>${itemName(k)} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join(''):'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
  },
  inventory(){
   const ids=Object.keys(S.basket);
-  return ids.length?ids.map(k=>`<div class="good" data-good="${k}"><img alt="" draggable="false" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}</span></div>`).join('')+'<p class="note">Drag an item into the garden to put it back.</p>':'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>';
+  return ids.length?ids.map(k=>`<div class="good" data-good="${k}"><img alt="" draggable="false" src="${icon(k,'')}"><span>${itemName(k)} × ${S.basket[k]}</span></div>`).join('')+'<p class="note">Drag an item into the garden to put it back.</p>':'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>';
  },
  journal(){return Object.entries(BUGS).map(([k,B])=>{
   const h=homes(k),v=touring(k),seen=S.seen[k]||dev.reveal,rows=(l,b)=>`<ul>${l.map(r=>{const a=have(r,b);return`<li class="${a>=r.n?'ok':''}"><span>${label(r)}</span><b>${r.k==='night'?(a?'Now':'Not yet'):Math.min(a,r.n)+' / '+r.n}</b></li>`}).join('')}</ul>`;
-  return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
+  return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${S.bugs.some(b=>b.sp===k&&b.state!=='leave')?`<p><strong>Happiness</strong> ${S.bugs.filter(b=>b.sp===k&&b.state!=='leave').map(b=>Math.round(b.joy??wish(k))+'%').join(', ')}</p>`:''}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
   <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain or digging, look around with two fingers or the right mouse button.</p></div>
@@ -679,7 +742,7 @@ const ACTS={
  cel(){cel=!cel;restyle();try{localStorage.setItem(CEL,cel?'on':'off')}catch{}},
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
  reset(){if(sure){S=fresh();fx=[];sel='';sure=false;dirty=true;home();save();toast('A fresh garden')}else{sure=true;setTimeout(()=>{sure=false;ui()},3500)}},
- coins(){S.coins+=100;save()},grow(){S.tiles.forEach(t=>{if(t.p)t.g=1})},clear(){S.bugs=[];save()},
+ coins(){S.coins+=100;save()},grow(){S.tiles.forEach(t=>{if(t.p)t.g=t.f=1})},clear(){S.bugs=[];save()},
  night(){const d=Math.floor(S.time/DAY),p=S.time/DAY-d;S.time=night()?(d+1)*DAY:(d+.66)*DAY}};
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -711,7 +774,18 @@ const view=()=>[cv.clientWidth,cv.clientHeight],minZoom=()=>{const[w,h]=view();r
 function clampCam(){const[w,h]=view();cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),cam.z));cam.x=Math.max(0,Math.min(W-w/cam.z,cam.x));cam.y=Math.max(0,Math.min(H-h/cam.z,cam.y))}
 function zoom(f,sx,sy){const[w,h]=view();sx??=w/2;sy??=h/2;const a=ground(sx,sy),z=cam.z;cam.z=Math.max(minZoom(),Math.min(Math.max(2.5,minZoom()),z*f));cam.x+=w/2/z-w/2/cam.z;cam.y+=h/2/z-h/2/cam.z;const b=ground(sx,sy);cam.x+=a.x-b.x;cam.y+=a.y-b.y;clampCam()}
 function home(){const[w,h]=view();cam.z=Math.max(minZoom(),w/(SIZE.cols*T+EDGE*2),h/(SIZE.rows*T+EDGE*2));cam.x=(W-w/cam.z)/2;cam.y=(H-h/cam.z)/2;clampCam()}
-const where=(px,py)=>{const{x,y}=ground(px,py);return{x,y,tile:x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T?tileOf(x,y):null}};
+// A tree's crown stands over the tile behind it, so with an empty hand, the axe or the bucket, pointing at the crown means the tree.
+function crown(px,py,x,y){
+ if(tool.cat==='plant'||tool.cat==='deco'||tool.cat==='terrain'||tool.id==='shovel')return null;
+ const[a,b]=[Math.floor((x-GX)/T),Math.floor((y-GY)/T)];
+ for(const[i,j]of[[a,b+1],[a-1,b+1],[a+1,b+1]]){
+  const t=at(i,j);if(!t?.p||!PLANTS[t.p].tree||t.g<.15)continue;
+  const k=treeSize(t),c=project(cx(i),cy(j),GROUND[t.t][1]+.9*k),r=(project(cx(i)+T/2,cy(j)).x-project(cx(i)-T/2,cy(j)).x)*.48*k;
+  if(Math.hypot(px-c.x,py-c.y)<r)return[i,j];
+ }
+ return null;
+}
+const where=(px,py)=>{const{x,y}=ground(px,py);return{x,y,tile:crown(px,py,x,y)||(x>=GX&&y>=GY&&x<GX+COLS*T&&y<GY+ROWS*T?tileOf(x,y):null)}};
 const fingers=new Map();let drag=null,pinch=0;
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 const DAYRATE=KEY+'-day';let dayRate=1;try{const n=parseFloat(localStorage.getItem(DAYRATE));if(n>=0&&n<=10)dayRate=n}catch{}
@@ -836,7 +910,7 @@ for(const t of['pointerup','pointercancel'])document.addEventListener(t,e=>{
 });
 function showHeld(){
  const el=$('held'),id=carry?.moved?carry.id:tool.id,touch=!carry?.moved&&(hand?.touch??!hovers.matches);el.hidden=!id||!carry?.moved&&(!hand?.over&&!touch||touch&&!!menu&&!tucked);if(el.hidden)return;
- const src=icon(id,'');if(el.getAttribute('src')!==src)el.src=src;
+ const src=icon(!carry?.moved&&tool.cat==='plant'?id+'_seed':id,'');if(el.getAttribute('src')!==src)el.src=src;
  let x,y;if(touch){const b=$('tools').getBoundingClientRect();x=b.right-40;y=b.top-42}
  else{x=hand.x+12;y=hand.y-42;if(x+34>innerWidth)x=hand.x-46;if(y<0)y=hand.y+16}
  el.style.transform=`translate(${x}px,${y}px)`;
@@ -916,7 +990,7 @@ function start(data){
  S=found||fresh();setSize(S.cols,S.rows);paintScenery();
  const ro=new ResizeObserver(()=>{fit();render(last/1000)});ro.observe(cv);fit();ui();if(found)toast('Welcome back! Your garden is just as you left it');requestAnimationFrame(frame);
  // Draw the menu pictures one at a time after loading, so the first opening isn't held up by them
- const later=[...Object.values(SETS).flatMap(Object.keys),...Object.keys(GOODS)].map(k=>[k,'']).concat(Object.keys(BUGS).flatMap(k=>['home','seen','unseen'].map(m=>[k,m])));
+ const later=[...Object.values(SETS).flatMap(Object.keys),...Object.keys(PLANTS).map(k=>k+'_seed'),...Object.keys(GOODS)].map(k=>[k,'']).concat(Object.keys(BUGS).flatMap(k=>['home','seen','unseen'].map(m=>[k,m])));
  const warm=()=>{const n=later.shift();if(n){icon(...n);setTimeout(warm,40)}};setTimeout(warm,600);
 }
 // A tab in the background has already saved, so closing it later must not overwrite newer progress from another tab.
