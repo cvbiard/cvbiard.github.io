@@ -71,7 +71,7 @@ li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf
 @media(max-width:700px){
  #menus button{width:56px;min-height:52px}#menus{gap:5px}#top{gap:6px;left:8px;right:8px}#purse{padding:8px 10px 6px;font-size:13px}#coins{font-size:18px}
  #panel{top:auto;left:8px;right:8px;bottom:84px;width:auto;max-height:min(56%,calc(100% - 184px))}
- #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools button[data-item]{padding:2px 4px}#tools button[data-item] span{display:none}#tools [data-menu]{display:grid;justify-items:center;gap:0;padding:3px 8px;font-size:13px}#tools #t-remove{font-size:13px}
+ #bar{left:8px;right:8px}#tools button{padding:6px 10px}#tools button[data-item]{padding:2px 4px}#tools button[data-item] span{display:none}#tools [data-menu]{display:grid;justify-items:center;gap:0;padding:3px 8px;font-size:13px}
 }
 </style></head><body>
 <h1>Bug terrarium</h1>
@@ -106,6 +106,7 @@ const PLANTS={ // grow = seconds to ripen (faster near water)
  reed:{name:'Reed',cost:9,sell:6,grow:40,on:['water']},
  sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,on:['soil','grass']}};
 const DECOS={pebbles:{name:'Pebbles',cost:12},log:{name:'Mossy log',cost:25},pot:{name:'Clay pot',cost:30},lantern:{name:'Lantern',cost:40}};
+const GEAR={shovel:{name:'Shovel',about:'Tap an object to destroy it. Decorations return half their price. Tap bare grass, sand, moss or water to turn it back to soil.'}}; // the tool belt
 const GOODS={sugar:{name:'Sugar grain',sell:5},charm:{name:'Spotted charm',sell:8},pearl:{name:'Dirt pearl',sell:10},honey:{name:'Honey drop',sell:16},glow:{name:'Glow dust',sell:20},amber:{name:'Amber chip',sell:30}};
 const need=(k,id,n)=>({k,id,n});
 const BUGS={
@@ -274,8 +275,9 @@ function use(x,y,drag){
   if(t.t===tool.id)return;
   if(why)return no(why);
   if(pay(TERRAIN[tool.id].cost)){t.t=tool.id;spots.push([x,y])}
- }else if(tool.cat==='remove'){
+ }else if(tool.id==='shovel'){
   if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
+  else if(t.t!=='soil'){t.t='soil';spots.push([x,y])}
  }else{
   if(why)return no(why);
   if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=0}}
@@ -331,6 +333,7 @@ const MODELS={
  bee:()=>[['ball','#f7b91c',[0,.2,0],[.56,.4,.4]],['cyl','#2b2320',[-.12,.2,0],[.385,.09,.385],[0,0,Math.PI/2]],['cyl','#2b2320',[.07,.2,0],[.4,.09,.4],[0,0,Math.PI/2]],['ball','#2b2320',[.27,.21,0],[.24,.25,.25]],...wings(.42,'#e2f5fb'),...eyes(.35,.25)],
  firefly:()=>[['ball','#4a3550',[0,.2,0],[.42,.24,.26]],['ball','*#d8f24a',[-.23,.18,0],[.28,.22,.24]],['ball','#d9584d',[.21,.22,0],[.22,.22,.24]],...wings(.36,'#dff3e4'),...eyes(.29,.26,.08,.08)],
  beetle:()=>[...feet([-.18,0,.18],.24,'#1d1712'),['dome','#5b2f1a',[-.08,.06,0],[.66,.74,.58]],['box','#35190c',[-.08,.43,0],[.5,.02,.03]],['ball','#3d2012',[.27,.18,0],[.3,.29,.34]],['cyl','#241109',[.47,.24,0],[.08,.26,.08],[0,0,-1.1]],['cyl','#241109',[.6,.38,0],[.06,.24,.06],[0,0,-.1]],...eyes(.35,.27,.12,.08)],
+ shovel:()=>[['cyl','#b07a45',[0,.62,0],[.09,.72,.09]],['cyl','#8a5a30',[0,1,0],[.1,.34,.1],[0,0,Math.PI/2]],['box','#9aa5ad',[0,.2,0],[.34,.3,.06]],['cone4','#9aa5ad',[0,-.03,0],[.34,.18,.06],[Math.PI,0,0]]],
  dew:()=>[['ball','#6fd3ea',[0,.14,0],[.27,.27,.27]],['ball','#fff',[-.04,.24,.05],[.09,.06,.09]]],
  sugar:()=>[['box','#fff',[0,.12,0],[.24,.24,.24]]],
  charm:()=>[['ball','#e3323b',[0,.15,0],[.3,.3,.3]],...ring(4,.1,(x,z)=>['ball','#22222a',[x,.26,z],[.08,.06,.08]])],
@@ -482,7 +485,7 @@ function render(t){
   if(n>0&&b.sp==='firefly')glow(b.x/T,heightAt(b.x,b.y)+.14,b.y/T,b.state==='home'?2.6:1.5,'#c8f050',.35*n);
  }
  const bad=cursor&&refusal(...cursor),spot=cursor&&at(...cursor);
- if(spot&&tool.id&&tool.cat!=='terrain'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
+ if(spot&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
  gl.render(world,eye);
 
@@ -521,10 +524,10 @@ async function loadModels(){ // fetches the files named in MODEL_FILES; a missin
 }
 
 // ---------- Interface ----------
-const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={shop:'Shop',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
+const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS,gear:GEAR},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={belt:'Tool belt',shop:'Shop',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
 const put=(el,html)=>{if(el._h===html)return;const f=document.activeElement?.id;el._h=html;el.innerHTML=html;if(f&&document.activeElement===document.body)$(f)?.focus()};
 const btn=(id,data,text,on)=>`<button id="${id}" ${data}${on===undefined?'':` aria-pressed="${!!on}"`}>${text}</button>`;
-const BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
+const BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10 5v5h4V5M4 10v8h6v-8M15 10v10M18 10v6"/></svg>',BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint. Crops within two tiles of water grow faster.';
@@ -532,6 +535,7 @@ function about(){
  return tool.cat==='deco'?'Tap dry ground to place it. Digging it up returns half the price.':'Pick something, then tap the garden to place it.';
 }
 const VIEWS={
+ belt(){return`<div class="items">${Object.entries(GEAR).map(([k,o])=>btn('i-'+k,`data-cat="gear" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}`,tool.id===k)).join('')}</div><p class="note">${tool.cat==='gear'?GEAR[tool.id].about+' Tap the tool again to put it away.':'Pick a tool, then tap the garden to use it.'}</p>`},
  shop(){
   const n=Object.values(S.basket).reduce((a,b)=>a+b,0),tabs=`<div class="row">${Object.entries(SHOP).map(([k,v])=>btn('s-'+k,`data-shop="${k}"`,k==='sell'&&n?`${v} (${n})`:v,shopTab===k)).join('')}</div>`;
   if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
@@ -561,11 +565,11 @@ function ui(){
  $('clock').textContent=`Day ${1+(S.time/DAY|0)}, ${paused?'paused':night()?'night':'daytime'}`;
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu));
- put($('tools'),btn('t-remove','data-tool="remove"','Dig up',tool.cat==='remove')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}, ${price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
+ put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt')+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop')+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal')+recent.map(([c,k])=>`<button id="q-${k}" data-cat="${c}" data-item="${k}" aria-label="${SETS[c][k].name}${c==='gear'?'':', '+price(SETS[c][k])}" aria-pressed="${tool.id===k}"><img alt="" src="${icon(k,'')}"><span>${SETS[c][k].name}</span></button>`).join(''));
  $('panel').hidden=!menu;$('panel').className=low()?'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
-const low=()=>menu==='shop'||menu==='journal'; // these two open above the toolbar, the others under the top right buttons
+const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
 function open(m){menu=m;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
@@ -599,9 +603,8 @@ document.addEventListener('click',e=>{
  if(d.menu)return open(menu===d.menu?'':d.menu);
  if(b.id==='close'){open('');return cv.focus({preventScroll:true})}
  if(d.shop)shopTab=d.shop;
- if(d.tool)tool=tool.cat===d.tool?{cat:'hand',id:''}:{cat:d.tool,id:''};
  if(d.item&&tool.id===d.item)tool={cat:'hand',id:''};
- else if(d.item){tool={cat:d.cat,id:d.item};if(!recent.some(r=>r[1]===d.item))recent=[[d.cat,d.item],...recent].slice(0,2);if(innerWidth<=700&&menu==='shop')menu=''}
+ else if(d.item){tool={cat:d.cat,id:d.item};if(!recent.some(r=>r[1]===d.item))recent=[[d.cat,d.item],...recent].slice(0,2);if(innerWidth<=700&&low())menu=''}
  if(d.sell)sell(d.sell,d.all);
  if(d.speed)speed=speed===10&&d.speed==='10'?1:+d.speed;
  if(d.dev)dev[d.dev]=!dev[d.dev];
