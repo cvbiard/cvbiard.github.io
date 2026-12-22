@@ -37,7 +37,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #bar{bottom:14px;justify-content:center}
 #tools{display:flex;gap:6px;background:var(--paper);padding:7px;border-radius:18px;box-shadow:var(--lift)}
 #tools button{border-color:transparent}
-#held{position:fixed;left:0;top:0;width:34px;height:34px;box-sizing:border-box;padding:3px;border-radius:50%;background:var(--paper);box-shadow:0 2px 5px rgba(20,40,20,.4);pointer-events:none}#held[hidden]{display:none}
+#held{position:fixed;z-index:3;left:0;top:0;width:34px;height:34px;box-sizing:border-box;padding:3px;border-radius:50%;background:var(--paper);box-shadow:0 2px 5px rgba(20,40,20,.4);pointer-events:none}#held[hidden]{display:none}
 #tools [data-menu]{position:relative;display:flex;align-items:center;gap:6px}#tools svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #panel{position:fixed;z-index:2;top:92px;right:12px;width:360px;max-height:calc(100% - 184px);background:var(--paper);border-radius:20px;box-shadow:var(--lift);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
@@ -60,13 +60,13 @@ p{margin:0}.note{font-size:14px}
 .bug h3{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bug h3 span{font:800 14px Nunito,sans-serif;color:var(--leaf)}
 .size{margin-top:8px;align-items:center}.size label{display:flex;align-items:center;gap:6px;font-weight:700}.size input{width:4.2em;min-height:40px;padding:4px 8px;font:inherit;color:inherit;background:#fff;border:2px solid #b9a980;border-radius:10px}.size input:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
-#g-day,#g-scroll{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-day:focus-visible,#g-scroll:focus-visible{outline:3px solid var(--hot)}
+#g-day,#g-scroll,#g-pickup{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-day:focus-visible,#g-scroll:focus-visible,#g-pickup:focus-visible{outline:3px solid var(--hot)}
 .bug .row{margin-top:6px}.bug button{font-size:14px;padding:6px 8px}
 ul{list-style:none;margin:2px 0 4px;padding:0}
 li{display:flex;justify-content:space-between;gap:10px}
 li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf)}
-.good{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:6px;align-items:center;font-weight:700}
-.good img{width:44px;height:44px}.good small{display:block;font-size:13px;font-weight:500}.good button{padding:6px 9px;font-size:14px}
+.good{cursor:grab;user-select:none;-webkit-user-select:none;display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:6px;align-items:center;font-weight:700}
+.good img{width:44px;height:44px;touch-action:none}.good small{display:block;font-size:13px;font-weight:500}.good button{padding:6px 9px;font-size:14px}
 @media(min-width:701px){.low .items{grid-template-columns:repeat(5,minmax(0,1fr))}#toasts:has(+#panel:not([hidden],.low)){right:384px}}
 @media(prefers-reduced-motion:reduce){#menus,#menus.away:not(:has(:focus-visible)){transition:none}}
 @media(max-width:700px){
@@ -127,7 +127,7 @@ const BUGS={
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 let S,tool={cat:'hand',id:''},menu='',tucked=false,shopTab='terrain',sel='',speed=1,paused=false,sure=false,cursor=null,dirty=true,spots=[],fx=[]; // dirty repaints the whole bed, spots only the tiles around a change
-const dev={money:false,freeze:false,reveal:false,info:false,zones:false},cam={x:0,y:0,z:1,auto:true};
+const dev={money:false,freeze:false,reveal:false,info:false,zones:false,growth:false},cam={x:0,y:0,z:1,auto:true};
 function fresh(){
  const tiles=[],ox=(COLS-12)>>1,oy=(ROWS-9)>>1;
  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)tiles.push({t:'soil'});
@@ -245,7 +245,7 @@ function stepBug(b,dt){
   if(b.state==='tour'&&!dev.freeze&&(b.left<=0||!(b.free||met(B.visit.filter(r=>r.k!=='night'),b)))){S.cool[b.sp]=15;toast(`The ${B.name.toLowerCase()} left the garden`);leave(b)}
  }else if(b.state==='home'){
   b.make-=dt;
-  if(b.make<=0){b.make=rnd(35,50);if(S.drops.filter(d=>!PLANTS[d.id]).length<14)S.drops.push({x:Math.max(GX+12,Math.min(W-GX-12,b.x)),y:Math.max(GY+16,b.y+6),id:B.makes})}
+  if(b.make<=0){b.make=rnd(35,50);if(S.drops.filter(d=>!PLANTS[d.id]&&!d.placed).length<14)S.drops.push({x:Math.max(GX+12,Math.min(W-GX-12,b.x)),y:Math.max(GY+16,b.y+6),id:B.makes})}
  }
 }
 function step(dt){
@@ -312,8 +312,8 @@ function use(x,y,drag){
  }
  ui();save();
 }
-function sweep(px,py){ // picks up the dewdrops, treasures and fruit under a click, whatever tool is held
- const r=Math.max(26,22/cam.z),got=S.drops.filter(d=>Math.hypot(d.x-px,d.y-py)<r);if(!got.length)return false;
+function sweep(px,py){ // picks up every dewdrop, treasure and fruit within the pick-up distance of a click, whatever tool is held
+ const r=pickup*T,got=S.drops.filter(d=>Math.hypot(d.x-px,d.y-py)<r);if(!got.length)return false;
  S.drops=S.drops.filter(d=>!got.includes(d));
  for(const d of got)if(d.id==='dew'){S.coins+=2;pop(d.x,d.y-14,'+2 coins')}else{S.basket[d.id]=(S.basket[d.id]||0)+1;pop(d.x,d.y-14,'+1 '+(PLANTS[d.id]||GOODS[d.id]).name)}
  ui();save();return true;
@@ -519,15 +519,15 @@ function render(t){
   if(q.p){const ripe=q.g>=1,young=q.g<.15;stand(young?'sprout':ripe?q.p+'_ripe':q.p,X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),young?1.2:1.2*(ripe?1:.4+.6*q.g),still?0:Math.sin(t*1.6+X*2)*.03)}
   if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
  }
- for(const d of S.drops)if(PLANTS[d.id])stand(d.id+'_fruit',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,1.3);else stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
+ for(const d of S.drops)if(PLANTS[d.id]&&!PLANTS[d.id].fruit)stand(d.id+'_ripe',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,.6);else if(PLANTS[d.id])stand(d.id+'_fruit',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,1.3);else stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
  for(const b of S.bugs){
   const go=b.path?.[0],want=go?Math.atan2(-(go[1]-b.y),go[0]-b.x):heading.get(b)??(b.face<0?Math.PI:0),was=heading.get(b)??want,turn=was+Math.atan2(Math.sin(want-was),Math.cos(want-was))*.15;heading.set(b,turn);
   const fly=BUGS[b.sp].fly,moving=b.path?.length&&!(b.wait>0),y=lift3(b);
   stand(b.state==='home'?b.sp:b.sp+':grey',b.x/T,y+(still?0:fly?Math.sin(t*3+b.id)*.07:moving?Math.abs(Math.sin(t*9+b.id))*.05:0),b.y/T,turn,1.12,still?0:fly?Math.sin(t*22+b.id)*.05:0);
   if(n>0&&b.sp==='firefly')glow(b.x/T,heightAt(b.x,b.y)+.14,b.y/T,b.state==='home'?2.6:1.5,'#c8f050',.35*n);
  }
- const bad=cursor&&refusal(...cursor),spot=cursor&&at(...cursor);
- if(spot&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
+ const bad=cursor&&!carry&&refusal(...cursor),spot=cursor&&at(...cursor);
+ if(spot&&!carry&&tool.id&&tool.cat!=='terrain'&&tool.cat!=='gear'&&!spot.p&&!spot.d)stand((tool.cat==='plant'?tool.id+'_ripe':tool.id)+':ghost',cx(cursor[0])/T,GROUND[spot.t][1],cy(cursor[1])/T,0,tool.cat==='plant'?1.2:1);
  showMark(spot,bad);
  flush(false);glows.instanceMatrix.needsUpdate=true;if(glows.instanceColor)glows.instanceColor.needsUpdate=true;
  gl.render(world,eye);
@@ -538,6 +538,11 @@ function render(t){
  const words=(s,x,y,c)=>{g.lineWidth=4;g.strokeStyle='#1d3a2a';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y)};
  g.font=`800 ${Math.max(17,20*cam.z)}px Nunito,sans-serif`;
  for(const f of fx){if(f.t<0)continue;g.globalAlpha=Math.max(0,1-f.t/1.4);const c=project(f.x,f.y,.3+f.t*.5);f.heart?heart(g,c.x,c.y,8,'#ff4d7a'):words(f.text,c.x,c.y,f.c)}g.globalAlpha=1;
+ if(dev.growth)for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){ // how close each plant is to fully grown
+  const q=S.tiles[y*COLS+x];if(!q.p)continue;
+  const c=project(cx(x),cy(y)-T/2,GROUND[q.t][1]),w=Math.max(16,(project(cx(x)+T/2,cy(y)).x-project(cx(x)-T/2,cy(y)).x)*.8),X=c.x-w/2,Y=c.y-8;
+  g.fillStyle='#1d3a2a';g.fillRect(X-1,Y-1,w+2,8);g.fillStyle='#fffaf0';g.fillRect(X,Y,w,6);g.fillStyle='#4fb84a';g.fillRect(X,Y,w*Math.min(1,q.g),6);
+ }
  if(spot?.p&&PLANTS[spot.p].water){ // name and water meter under the plant the mouse is on
   const c=project(cx(cursor[0]),cy(cursor[1])+T/2,GROUND[spot.t][1]),w=84,x=c.x-w/2,y=c.y+28;
   g.font='800 15px Nunito,sans-serif';words(PLANTS[spot.p].name,c.x,c.y+20,'#fff');
@@ -582,7 +587,7 @@ const VIEWS={
   const n=Object.values(S.basket).reduce((a,b)=>a+b,0),tabs=`<div class="row">${Object.entries(SHOP).map(([k,v])=>btn('s-'+k,`data-shop="${k}"`,k==='sell'&&n?`${v} (${n})`:v,shopTab===k)).join('')}</div>`;
   if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
   const ids=Object.keys(S.basket),sum=ids.reduce((a,k)=>a+S.basket[k]*value(k),0);
-  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good"><img alt="" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join(''):'<p>Your basket is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
+  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good" data-good="${k}"><img alt="" draggable="false" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join('')+'<p class="note">Drag an item into the garden to put it back.</p>':'<p>Your basket is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
  },
  journal(){return Object.entries(BUGS).map(([k,B])=>{
   const h=homes(k),v=touring(k),seen=S.seen[k]||dev.reveal,rows=(l,b)=>`<ul>${l.map(r=>{const a=have(r,b);return`<li class="${a>=r.n?'ok':''}"><span>${label(r)}</span><b>${r.k==='night'?(a?'Now':'Not yet'):Math.min(a,r.n)+' / '+r.n}</b></li>`}).join('')}</ul>`;
@@ -595,9 +600,10 @@ const VIEWS={
  dev(){
   return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"',night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
    <div class="field"><label for="g-day">Day and night speed: <output id="day-now" for="g-day"></output></label><input id="g-day" type="range" min="0" max="10" step="0.1"><small>Changes only the clock. Bugs and plants keep their own pace.</small></div>
-  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
+  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-growth','data-dev="growth"','Show growth meters',dev.growth)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
+  <div class="field"><label for="g-pickup">Pick-up distance: <output id="pickup-now" for="g-pickup"></output></label><input id="g-pickup" type="range" min="0.25" max="10" step="0.25"></div>
   <div class="field"><label for="g-scroll">Edge scroll speed: <output id="scroll-now" for="g-scroll"></output></label><input id="g-scroll" type="range" min="0" max="3" step="0.05"></div>
   <div class="field"><span>Shrunken menu bar hitbox</span><div class="row size">${[['barw','Width'],['barh','Height']].map(([k,n])=>`<label>${n} <input id="g-${k}" type="number" inputmode="numeric" min="0" max="${BARMAX}" step="5"></label>`).join('')}</div><p class="note">In pixels, from 0 to ${BARMAX}. The bar itself is 200 by 28. The mouse reopens the menu inside this box, which Show zones draws in pink.</p></div>
   <div class="field"><span>Edge scroll zones</span><div class="row size">${[['side','Sides'],['top','Top'],['bar','Toolbar gap'],['menu','Menu gap']].map(([k,n])=>`<label>${n} <input id="g-${k}" type="number" inputmode="numeric" min="0" max="${ZMAX}" step="5"></label>`).join('')}${btn('d-zones','data-dev="zones"','Show zones',dev.zones)}</div><p class="note">Depth in pixels, from 0 to ${ZMAX}. Usually 90, 180, 40 and 40. Sides also sets the bottom, and the top in full screen. The gaps set how far the areas that never scroll, shown in blue, reach around the bottom toolbar and the top right menus.</p></div>
@@ -610,7 +616,7 @@ function ui(){
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu&&!tucked));
  put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt'&&!tucked)+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop'&&!tucked)+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'&&!tucked));showHeld();
  $('panel').hidden=!menu;$('panel').className=low()?(tucked?'low tucked':'low')+(sliding?' sliding':''):sliding?'sliding':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
-  if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
+  if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-pickup').value=pickup;$('pickup-now').textContent=`${pickup} tile${pickup===1?'':'s'}`;$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
 const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
 function open(m){const was=menu&&(low()?1:2),old=$('panel').getBoundingClientRect();menu=m;const from=was&&was===(low()?1:2)?old:null;tucked=false;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0;slide(from)}
@@ -659,6 +665,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{if(e.target.id?.slice(2) in zone){typed={...zone};ui()}}); // drop a half-typed or out-of-range size
 document.addEventListener('input',e=>{if(e.target.id==='g-day'){dayRate=+e.target.value;try{localStorage.setItem(DAYRATE,dayRate)}catch{}return ui()}
+ if(e.target.id==='g-pickup'){pickup=+e.target.value;try{localStorage.setItem(PICKUP,pickup)}catch{}return ui()}
  if(e.target.id==='g-scroll'){scrollRate=+e.target.value;try{localStorage.setItem(RATE,scrollRate)}catch{}return ui()}
  const k=e.target.id?.slice(2);if(k in zone){const v=e.target.value;typed[k]=v;if(okZone(v,k)){zone[k]=+v;try{localStorage.setItem(ZONES,JSON.stringify(zone))}catch{}}return}
  if(k in want){want[k]=e.target.value;cut=0;ui()}});
@@ -676,6 +683,7 @@ const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y
 const DAYRATE=KEY+'-day';let dayRate=1;try{const n=parseFloat(localStorage.getItem(DAYRATE));if(n>=0&&n<=10)dayRate=n}catch{}
 const dayText=()=>{if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
 const RATE=KEY+'-scroll';let scrollRate=1;try{const n=parseFloat(localStorage.getItem(RATE));if(n>=0&&n<=3)scrollRate=n}catch{}
+const PICKUP=KEY+'-pickup';let pickup=1;try{const n=parseFloat(localStorage.getItem(PICKUP));if(n>=.25&&n<=10)pickup=n}catch{} // tiles
 // Scroll zone depths in pixels. The top one is separate because browser bars sit above it; full screen uses the side size there.
 const ZONES=KEY+'-zones',ZMAX=400,zone={side:90,top:180,bar:40,menu:40,barw:200,barh:28},BARMAX=1000,okZone=(v,k)=>v!==''&&+v>=0&&+v<=(k==='barw'||k==='barh'?BARMAX:ZMAX);
 try{const o=JSON.parse(localStorage.getItem(ZONES));for(const k in zone)if(Number.isFinite(o?.[k])&&okZone(o[k],k))zone[k]=o[k]}catch{}
@@ -734,14 +742,18 @@ function brush(p,quiet){
   const t=tileOf(x,y);if(!drag.done.has(t+'')){drag.done.add(t+'');use(...t,quiet)}
  }
 }
-cv.addEventListener('contextmenu',e=>e.preventDefault());
+// A right click puts the tool away and closes the menus. In the garden it counts on release, as dragging with that button looks around.
+function putAway(){tool={cat:'hand',id:''};open('')}
+document.addEventListener('contextmenu',e=>{e.preventDefault();if(e.target!==cv&&e.pointerType!=='touch')putAway()});
+const isRight=e=>e.button===2||e.button===0&&e.ctrlKey&&e.pointerType==='mouse'&&/Mac/.test(navigator.platform);
 cv.addEventListener('pointerdown',e=>{
  track(e);
  try{cv.setPointerCapture(e.pointerId)}catch{}
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(fingers.size===2){pinch=span();drag=null;cursor=null;return}
  if(fingers.size>2)return;
- drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!e.button,button:e.button,done:new Set()};
+ const button=isRight(e)?2:e.button;
+ drag={x:e.clientX,y:e.clientY,moved:false,paint:(tool.cat==='terrain'||tool.id==='shovel')&&!button,button,done:new Set()};
  const p=where(e.clientX,e.clientY);cursor=p.tile;
  if(drag.paint&&e.pointerType==='mouse'){if(sweep(p.x,p.y))drag.done.add(p.tile+'');brush(p)} // touch waits, in case a second finger lands
 });
@@ -760,6 +772,7 @@ function lift(e){
  if(!fingers.delete(e.pointerId))return;
  if(fingers.size<2)pinch=0;
  if(drag&&!fingers.size&&e.type==='pointerup'&&!drag.moved&&!drag.button){const p=where(e.clientX,e.clientY);if(drag.paint){if(e.pointerType!=='mouse'&&!sweep(p.x,p.y))brush(p)}else if(!press(p.x,p.y)&&p.tile)use(...p.tile)}
+ if(drag?.button===2&&!fingers.size&&e.type==='pointerup'&&!drag.moved)putAway();
  if(!fingers.size)drag=null;
  if(e.pointerType!=='mouse')cursor=null;
 }
@@ -770,14 +783,26 @@ cv.addEventListener('keydown',e=>{
  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
  if(d){e.preventDefault();mouse=null;const[x,y]=cursor||[COLS/2-1,ROWS/2-1],[w,h]=view(),m=T*1.5;cursor=[Math.max(0,Math.min(COLS-1,x+d[0])),Math.max(0,Math.min(ROWS-1,y+d[1]))];
   const px=cx(cursor[0]),py=cy(cursor[1]);cam.x=Math.min(px-m,Math.max(px+m-w/cam.z,cam.x));cam.y=Math.min(py-m*1.5,Math.max(py+m*1.5-h/cam.z,cam.y));clampCam()}
- if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr&&sweep(dr.x,dr.y);if(!took)use(...cursor)}
+ if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr?sweep(dr.x,dr.y):sweep(cx(cursor[0]),cy(cursor[1]));if(!took)use(...cursor)}
  if(e.key==='+'||e.key==='=')zoom(1.2);if(e.key==='-')zoom(1/1.2);
 });
 // The held tool or item rides at the top right of the mouse. Touch has no mouse, so there it sits above the toolbar.
-let hand=null;
+let hand=null,carry=null; // carry is the basket item being dragged back into the garden
+document.addEventListener('pointerdown',e=>{
+ const row=e.target.closest?.('[data-good]');if(!row||isRight(e)||e.button||e.target.closest('button')||carry)return;
+ if(e.pointerType==='touch'&&e.target.tagName!=='IMG')return; // on touch the rest of the row scrolls the list
+ carry={id:row.dataset.good,pointer:e.pointerId,moved:false};
+});
+document.addEventListener('pointermove',e=>{if(carry?.pointer===e.pointerId)carry.moved=true});
+for(const t of['pointerup','pointercancel'])document.addEventListener(t,e=>{
+ if(carry?.pointer!==e.pointerId)return;const{id,moved}=carry;carry=null;showHeld();
+ if(t==='pointercancel'||!moved||!S.basket[id]||document.elementFromPoint(e.clientX,e.clientY)!==cv)return;
+ const p=where(e.clientX,e.clientY);if(!p.tile)return;
+ if(!--S.basket[id])delete S.basket[id];S.drops.push({x:p.x,y:p.y,id,placed:true});ui();save();
+});
 function showHeld(){
- const el=$('held'),touch=hand?.touch??!hovers.matches;el.hidden=!tool.id||!hand?.over&&!touch||touch&&!!menu&&!tucked;if(el.hidden)return;
- const src=icon(tool.id,'');if(el.getAttribute('src')!==src)el.src=src;
+ const el=$('held'),id=carry?.moved?carry.id:tool.id,touch=!carry?.moved&&(hand?.touch??!hovers.matches);el.hidden=!id||!carry?.moved&&(!hand?.over&&!touch||touch&&!!menu&&!tucked);if(el.hidden)return;
+ const src=icon(id,'');if(el.getAttribute('src')!==src)el.src=src;
  let x,y;if(touch){const b=$('tools').getBoundingClientRect();x=b.right-40;y=b.top-42}
  else{x=hand.x+12;y=hand.y-42;if(x+34>innerWidth)x=hand.x-46;if(y<0)y=hand.y+16}
  el.style.transform=`translate(${x}px,${y}px)`;
