@@ -43,6 +43,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 #panel[hidden]{display:none}
 #panel.low{top:auto;bottom:88px;left:0;right:0;margin:auto;width:min(520px,calc(100% - 24px));max-height:min(56%,calc(100% - 184px))}
 #panel.tucked{width:200px;height:28px;bottom:80px;border-radius:14px;cursor:pointer}#panel.tucked>header{padding:0;border:0;height:28px;flex:none;justify-content:center}#panel.tucked h2{font-size:15px;white-space:nowrap}#panel.tucked #close,#panel.tucked #body{display:none}
+#panel.sliding>*{width:var(--full);align-self:center;flex-shrink:0}#panel.sliding #body{overflow:hidden}/* contents keep their final layout while the menu grows */
 #panel>header{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 10px 18px;border-bottom:2px solid var(--line)}
 #body{overflow:auto;overscroll-behavior:contain;padding:14px 18px 18px;display:grid;gap:14px;align-content:start}
 .row{display:flex;flex-wrap:wrap;gap:8px}.row button{flex:1 1 auto}
@@ -574,11 +575,11 @@ function ui(){
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu&&!tucked));
  put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt'&&!tucked)+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop'&&!tucked)+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'&&!tucked));showHeld();
- $('panel').hidden=!menu;$('panel').className=low()?tucked?'low tucked':'low':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
+ $('panel').hidden=!menu;$('panel').className=low()?(tucked?'low tucked':'low')+(sliding?' sliding':''):'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
 const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
-function open(m){menu=m;tucked=false;menuBox='';onMenu=false;sliding?.cancel();sliding=null;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
+function open(m){const from=low()?$('panel').getBoundingClientRect():null;menu=m;tucked=false;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0;slide(from)}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
  const r=document.documentElement,no=()=>toast('Full screen isn’t available here');
@@ -751,13 +752,18 @@ document.documentElement.addEventListener('pointerleave',e=>{if(hand&&e.pointerT
 // Leaving downwards keeps them open, so the toolbar stays in reach. The bar opens again when the mouse comes back
 // to it or to the no-scroll zone above the toolbar.
 let onMenu=false,menuBox='',sliding=null,left=false;
+function slide(a){ // grows or shrinks the menu from the size it had to the one it has now; a new one grows out of the bar's place
+ const el=$('panel');sliding?.cancel();sliding=null;el.classList.remove('sliding');if(!low()||calm.matches)return;
+ const b=el.getBoundingClientRect(),f=q=>({width:q.width+'px',height:q.height+'px',bottom:innerHeight-q.bottom+'px'});
+ a??={width:200,height:28,bottom:innerHeight-80};if(a.width===b.width&&a.height===b.height)return;
+ el.style.setProperty('--full',b.width+'px');el.classList.add('sliding');
+ const s=sliding=el.animate([f(a),f(b)],{duration:200,easing:'ease-out'});
+ s.onfinish=()=>{if(sliding!==s)return;sliding=null;el.classList.remove('sliding');if(hand&&!hand.touch&&!hand.held)tend(hand.x,hand.y)}; // the mouse may have moved on meanwhile
+}
 function tuck(v){
  const el=$('panel'),a=el.getBoundingClientRect(),held=el.contains(document.activeElement);
  tucked=v;menuBox='';onMenu=!v;left=false;ui();if(v&&held)cv.focus({preventScroll:true});
- if(calm.matches)return;
- const b=el.getBoundingClientRect(),f=q=>({width:q.width+'px',height:q.height+'px',bottom:innerHeight-q.bottom+'px'});
- const s=sliding=el.animate([f(a),f(b)],{duration:200,easing:'ease-out'});
- s.onfinish=s.oncancel=()=>{if(sliding!==s)return;sliding=null;if(hand&&!hand.touch&&!hand.held)tend(hand.x,hand.y)}; // the mouse may have moved on meanwhile
+ slide(a);
 }
 function tend(x,y){
  if(!low()||sliding)return;
@@ -804,6 +810,9 @@ function start(data){
  const found=data?.S?upgrade(data.S):stored();
  S=found||fresh();setSize(S.cols,S.rows);paintScenery();
  const ro=new ResizeObserver(()=>{fit();render(last/1000)});ro.observe(cv);fit();ui();if(found)toast('Welcome back! Your garden is just as you left it');requestAnimationFrame(frame);
+ // Draw the menu pictures one at a time after loading, so the first opening isn't held up by them
+ const later=[...Object.values(SETS).flatMap(Object.keys),...Object.keys(GOODS)].map(k=>[k,'']).concat(Object.keys(BUGS).flatMap(k=>['home','seen','unseen'].map(m=>[k,m])));
+ const warm=()=>{const n=later.shift();if(n){icon(...n);setTimeout(warm,40)}};setTimeout(warm,600);
 }
 // A tab in the background has already saved, so closing it later must not overwrite newer progress from another tab.
 let away=document.hidden;
