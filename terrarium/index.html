@@ -570,7 +570,7 @@ function ui(){
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
 const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
-function open(m){menu=m;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
+function open(m){menu=m;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
  const r=document.documentElement,no=()=>toast('Full screen isn’t available here');
@@ -727,6 +727,17 @@ cv.addEventListener('keydown',e=>{
   const px=cx(cursor[0]),py=cy(cursor[1]);cam.x=Math.min(px-m,Math.max(px+m-w/cam.z,cam.x));cam.y=Math.min(py-m*1.5,Math.max(py+m*1.5-h/cam.z,cam.y));clampCam()}
  if((e.key==='Enter'||e.key===' ')&&cursor){e.preventDefault();const dr=S.drops.find(o=>tileOf(o.x,o.y)+''===cursor+''),took=dr&&sweep(dr.x,dr.y);if(!(took&&tool.cat==='hand'))use(...cursor)}
  if(e.key==='+'||e.key==='=')zoom(1.2);if(e.key==='-')zoom(1/1.2);
+});
+// The menus above the toolbar close once the mouse has been on them and leaves by the top or a side.
+// Leaving downwards keeps them open, so the toolbar stays in reach.
+let onMenu=false,menuBox='';
+document.addEventListener('pointermove',e=>{
+ if(!low()){menuBox='';onMenu=false;return}
+ if(e.pointerType!=='mouse'||e.buttons)return; // a held button may be dragging the menu's scroll bar
+ const p=$('panel').getBoundingClientRect(),x=e.clientX,y=e.clientY,gap=8,box=[menu,p.top,p.left,p.right]+'';
+ const inside=x>=p.left-gap&&x<=p.right+gap&&y>=p.top-gap&&y<=p.bottom;
+ if(box!==menuBox){menuBox=box;onMenu=inside;return} // the menu changed size under the mouse, which isn't leaving it
+ if(inside)onMenu=true;else if(onMenu&&y<=p.bottom){onMenu=false;const held=$('panel').contains(document.activeElement);open('');if(held)cv.focus({preventScroll:true})}
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(menu){open('');cv.focus({preventScroll:true})}else if(tool.cat!=='hand'){tool={cat:'hand',id:''};ui()}});
 
