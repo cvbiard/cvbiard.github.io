@@ -566,7 +566,7 @@ const VIEWS={
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
   <div class="field"><label for="g-scroll">Edge scroll speed: <output id="scroll-now" for="g-scroll"></output></label><input id="g-scroll" type="range" min="0" max="3" step="0.05"></div>
-  <div class="field"><span>Shrunken menu</span><div class="row size"><label>Reopen distance <input id="g-pop" type="number" inputmode="numeric" min="0" max="${ZMAX}" step="5"></label></div><p class="note">How close, in pixels, the mouse must come to the bar to reopen its menu. At 0 it has to touch the bar. Show zones draws it in pink.</p></div>
+  <div class="field"><span>Shrunken menu bar hitbox</span><div class="row size">${[['barw','Width'],['barh','Height']].map(([k,n])=>`<label>${n} <input id="g-${k}" type="number" inputmode="numeric" min="0" max="${BARMAX}" step="5"></label>`).join('')}</div><p class="note">In pixels, from 0 to ${BARMAX}. The bar itself is 200 by 28. The mouse reopens the menu inside this box, which Show zones draws in pink.</p></div>
   <div class="field"><span>Edge scroll zones</span><div class="row size">${[['side','Sides'],['top','Top'],['bar','Toolbar gap'],['menu','Menu gap']].map(([k,n])=>`<label>${n} <input id="g-${k}" type="number" inputmode="numeric" min="0" max="${ZMAX}" step="5"></label>`).join('')}${btn('d-zones','data-dev="zones"','Show zones',dev.zones)}</div><p class="note">Depth in pixels, from 0 to ${ZMAX}. Usually 90, 180, 40 and 40. Sides also sets the bottom, and the top in full screen. The gaps set how far the areas that never scroll, shown in blue, reach around the bottom toolbar and the top right menus.</p></div>
   <div class="field"><span>Creatures</span></div>${Object.entries(BUGS).map(([k,B])=>`<div class="bug"><img alt="" src="${icon(k,'home')}"><div><h3>${B.name}</h3><div class="row">${btn('v-'+k,`data-summon="${k}"`,'Summon visitor')}${btn('r-'+k,`data-resident="${k}"`,'Spawn resident')}</div></div></div>`).join('')}`;
  }};
@@ -627,7 +627,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{if(e.target.id?.slice(2) in zone){typed={...zone};ui()}}); // drop a half-typed or out-of-range size
 document.addEventListener('input',e=>{if(e.target.id==='g-day'){dayRate=+e.target.value;try{localStorage.setItem(DAYRATE,dayRate)}catch{}return ui()}
  if(e.target.id==='g-scroll'){scrollRate=+e.target.value;try{localStorage.setItem(RATE,scrollRate)}catch{}return ui()}
- const k=e.target.id?.slice(2);if(k in zone){const v=e.target.value;typed[k]=v;if(okZone(v)){zone[k]=+v;try{localStorage.setItem(ZONES,JSON.stringify(zone))}catch{}}return}
+ const k=e.target.id?.slice(2);if(k in zone){const v=e.target.value;typed[k]=v;if(okZone(v,k)){zone[k]=+v;try{localStorage.setItem(ZONES,JSON.stringify(zone))}catch{}}return}
  if(k in want){want[k]=e.target.value;cut=0;ui()}});
 $('body').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('#g-cols,#g-rows')){ACTS.resize();ui()}});
 for(const n of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(n,()=>ui());
@@ -644,8 +644,8 @@ const DAYRATE=KEY+'-day';let dayRate=1;try{const n=parseFloat(localStorage.getIt
 const dayText=()=>{if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
 const RATE=KEY+'-scroll';let scrollRate=1;try{const n=parseFloat(localStorage.getItem(RATE));if(n>=0&&n<=3)scrollRate=n}catch{}
 // Scroll zone depths in pixels. The top one is separate because browser bars sit above it; full screen uses the side size there.
-const ZONES=KEY+'-zones',ZMAX=400,zone={side:90,top:180,bar:40,menu:40,pop:0},okZone=v=>v!==''&&+v>=0&&+v<=ZMAX;
-try{const o=JSON.parse(localStorage.getItem(ZONES));for(const k in zone)if(Number.isFinite(o?.[k])&&okZone(o[k]))zone[k]=o[k]}catch{}
+const ZONES=KEY+'-zones',ZMAX=400,zone={side:90,top:180,bar:40,menu:40,barw:200,barh:28},BARMAX=1000,okZone=(v,k)=>v!==''&&+v>=0&&+v<=(k==='barw'||k==='barh'?BARMAX:ZMAX);
+try{const o=JSON.parse(localStorage.getItem(ZONES));for(const k in zone)if(Number.isFinite(o?.[k])&&okZone(o[k],k))zone[k]=o[k]}catch{}
 let typed={...zone};
 function zones(){const[w,h]=view(),zy=Math.min(zone.side,h*.45);return{zx:Math.min(zone.side,w*.45),zy,zt:isFull()||innerHeight>=screen.height?zy:Math.min(zone.top,h*.45)}}
 function quiet(){ // areas round the menus that never scroll, each reaching the screen edge behind it and past the scroll zone in front
@@ -657,11 +657,8 @@ function quiet(){ // areas round the menus that never scroll, each reaching the 
 }
 // Scroll speed by depth into a zone: 0 where it starts, 1 at the screen edge. A bigger CURVE stays gentle for longer, then climbs harder.
 const CURVE=3,curve=d=>(Math.exp(CURVE*d)-1)/(Math.exp(CURVE)-1);
-// Where the mouse reopens a shrunken menu: the bar's own place, plus the distance set in the Dev menu. It stops at the toolbar.
-function popZone(){
- const t=$('tools').getBoundingClientRect(),m=zone.pop,x=innerWidth/2-100-m,y=innerHeight-108-m;
- return{x,y,w:200+m*2,h:Math.min(innerHeight-80+m,Math.max(t.top,innerHeight-80))-y};
-}
+// Where the mouse reopens a shrunken menu: a box of its own size, centred on the bar and rising from its bottom edge
+const popZone=()=>({x:(innerWidth-zone.barw)/2,y:innerHeight-80-zone.barh,w:zone.barw,h:zone.barh});
 function drawZones(){ // Dev overlay: the stronger the colour, the faster the scroll
  const[w,h]=view(),{zx,zy,zt}=zones(),still=quiet();g.setTransform(dpr,0,0,dpr,0,0);
  g.save();for(const q of still){g.beginPath();g.rect(0,0,w,h);g.rect(q.x,q.y,q.w,q.h);g.clip('evenodd')}
@@ -757,7 +754,7 @@ for(const t of['pointermove','pointerdown'])document.addEventListener(t,e=>{hand
 document.documentElement.addEventListener('pointerleave',e=>{if(hand&&e.pointerType==='mouse'){hand.over=false;showHeld()}});
 // The menus above the toolbar shrink to a bar once the mouse has been on them and leaves by the top or a side.
 // Leaving downwards keeps them open, so the toolbar stays in reach. The bar opens again when the mouse comes back
-// to it, or within the reopen distance set in the Dev menu.
+// into the bar's hitbox, sized in the Dev menu.
 let onMenu=false,menuBox='',sliding=null,left=false;
 function slide(a){ // grows or shrinks the menu from the size it had to the one it has now; a new one grows out of the bar's place
  const el=$('panel');sliding?.cancel();sliding=null;el.classList.remove('sliding');if(!low()||calm.matches)return;
@@ -774,7 +771,7 @@ function tuck(v){
 }
 function tend(x,y){
  if(!low()||sliding)return;
- const p=$('panel').getBoundingClientRect(),z=popZone(),gap=8,near=x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h;
+ const p=$('panel').getBoundingClientRect(),z=popZone(),gap=8,near=z.w>0&&z.h>0&&x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h;
  const inside=near||!tucked&&x>=p.left-gap&&x<=p.right+gap&&y>=p.top-gap&&y<=p.bottom;
  if(tucked){if(!inside)left=true;else if(left)tuck(false);return}
  const box=[menu,p.top,p.left,p.right]+'';
