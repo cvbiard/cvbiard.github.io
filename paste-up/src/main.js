@@ -4,7 +4,8 @@
   const { geometry, grading, magazines, clients, PAGE, CANVAS } = globalThis.PasteUp;
   const $ = (id) => document.getElementById(id);
 
-  const SAVE_KEY = "paste-up-save-1";
+  const SAVE_KEY = "paste-up-save-2";
+  const OLD_SAVE_KEY = "paste-up-save-1"; // same shape, but its cutouts are from older, smaller pages
   const DETAIL = 2; // drawing pixels per game unit
   const MIN_CUT = 150; // smallest cutout, in square units
   const STARTING_MAGAZINES = ["homebody"];
@@ -37,12 +38,12 @@
 
   function load() {
     try {
-      const data = JSON.parse(localStorage.getItem(SAVE_KEY));
+      const saved = localStorage.getItem(SAVE_KEY);
+      const data = JSON.parse(saved ?? localStorage.getItem(OLD_SAVE_KEY));
       if (!data) return;
+      if (!saved) data.pieces = []; // keep the collection only
       owned = data.owned.filter((id) => magazines[id]);
-      pieces = data.pieces
-        .filter((p) => owned.includes(p.mag) && magazines[p.mag].pages[p.page])
-        .map(({ scale, ...p }) => ({ gaps: [], ...p })); // saves from the first version had scale and no gaps
+      pieces = data.pieces.filter((p) => owned.includes(p.mag) && magazines[p.mag].pages[p.page]);
     } catch {
       owned = [...STARTING_MAGAZINES];
       pieces = [];
@@ -65,7 +66,7 @@
     if (!pageCache.has(key)) {
       const canvas = makeCanvas(PAGE.w * DETAIL, PAGE.h * DETAIL);
       const ctx = canvas.getContext("2d");
-      ctx.scale(DETAIL, DETAIL);
+      ctx.scale(DETAIL * PAGE.print, DETAIL * PAGE.print);
       magazines[mag].pages[index](ctx);
       pageCache.set(key, canvas);
     }

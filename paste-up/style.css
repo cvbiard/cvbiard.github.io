@@ -24,7 +24,7 @@ body {
 }
 
 header, main {
-  max-width: 1120px;
+  max-width: 1320px;
   margin: 0 auto;
   padding: 16px 20px;
 }
@@ -103,7 +103,12 @@ button.primary:hover:not(:disabled) { background: #9c2a25; }
 #payment canvas { width: 100%; box-shadow: 0 3px 10px rgb(0 0 0 / 35%); transform: rotate(-3deg); }
 
 /* Work desk. The width cap keeps the whole desk in view on short windows. */
-#desk { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 28px; align-items: start; }
+#desk {
+  display: grid;
+  grid-template-columns: min(44vw, clamp(360px, (100vh - 200px) * 3 / 4, 560px)) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
 .magazine, .work { display: grid; gap: 10px; }
 .magazine .row { justify-content: space-between; color: var(--chalk); }
 .work { max-width: max(480px, calc((100vh - 320px) * 4 / 3)); }

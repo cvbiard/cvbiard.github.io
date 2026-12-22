@@ -1,6 +1,7 @@
 "use strict";
 
-// Magazine pages, drawn in code. Each page draws in a 360 x 480 space.
+// Magazine pages, drawn in code. Each page draws in a 360 x 480 space and
+// is then printed larger, at PAGE size.
 // To add a magazine, add an entry here and give it as a client's reward.
 (function (root) {
   const PasteUp = (root.PasteUp = root.PasteUp || {});
@@ -241,9 +242,330 @@
     text(ctx, "Peonies, up late", W - 20, 456, 28, "#7e2747", { align: "right" });
   }
 
-  PasteUp.PAGE = { w: W, h: H };
+  function ellipse(ctx, x, y, rx, ry, color, turn = 0) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function yarn(ctx) {
+    fill(ctx, "#d9d3e3");
+    text(ctx, "Knit one, nap two", 20, 46, 33, "#4a3f66");
+    const balls = [
+      [98, 144, 74, "#e3b23c", "#c8962a"], [258, 128, 66, "#3f8d8a", "#2f7472"],
+      [262, 286, 80, "#c8603d", "#ab4c2d"], [100, 316, 78, "#f1e8d6", "#d8ccb4"],
+    ];
+    for (const [x, y, r, color, line] of balls) {
+      circle(ctx, x, y, r, color);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 2;
+      for (let i = -r; i <= r; i += 9) {
+        ctx.beginPath();
+        ctx.ellipse(x, y + i, r * 1.1, r * 0.4, 0.5, 0, Math.PI);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#8b5e3c";
+    ctx.lineWidth = 7;
+    for (const [x1, y1, x2, y2] of [[30, 432, 330, 392], [30, 392, 330, 432]]) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+    text(ctx, "Four balls of wool, one long winter.", 20, 464, 14, "#4a3f66", { style: "italic" });
+  }
+
+  function floorboards(ctx) {
+    fill(ctx, "#4a2c17");
+    const rand = random(14);
+    for (let row = 0; row < 10; row++) {
+      let x = -rand() * 120;
+      while (x < W) {
+        const w = 110 + rand() * 90;
+        fill(ctx, ["#8a5a36", "#96643d", "#7d4f2e", "#a06d45"][Math.floor(rand() * 4)], x, row * 42, w - 2, 40);
+        ctx.strokeStyle = "rgb(60 32 14 / 28%)";
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 3; i++) {
+          const y = row * 42 + 8 + i * 11 + rand() * 4;
+          ctx.beginPath();
+          ctx.moveTo(x + 6, y);
+          ctx.quadraticCurveTo(x + w / 2, y + rand() * 8 - 4, x + w - 8, y);
+          ctx.stroke();
+        }
+        x += w;
+      }
+    }
+    fill(ctx, "#f1e5d0", 0, 420, W, 60);
+    text(ctx, "Floors that creak kindly", 20, 458, 26, "#5b3719");
+  }
+
+  function plates(ctx) {
+    fill(ctx, "#27406b");
+    for (const [x, y, r, rim] of [[106, 128, 88, "#6f9bc9"], [264, 226, 80, "#c9574a"], [104, 326, 82, "#d9a83f"]]) {
+      circle(ctx, x, y, r, "#fbf8f0");
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#e3ddcf";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    fill(ctx, "#d5d9dc", 228, 52, 8, 84); // fork
+    for (const x of [218, 229, 240]) fill(ctx, "#d5d9dc", x, 26, 5, 36);
+    fill(ctx, "#d5d9dc", 218, 56, 27, 9);
+    ellipse(ctx, 302, 50, 17, 25, "#d5d9dc"); // spoon
+    fill(ctx, "#d5d9dc", 298, 66, 8, 70);
+    text(ctx, "Use the good plates", 20, 456, 30, "#fbf8f0");
+  }
+
+  function paintChips(ctx) {
+    fill(ctx, "#fbf9f3");
+    text(ctx, "Twenty colors to argue about", 18, 40, 21, "#33332f");
+    const chips = [
+      ["Beet", "#7c2444"], ["Brick", "#b04a35"], ["Apricot", "#ee9a62"], ["Butter", "#f2d272"],
+      ["Moss", "#6f7f3f"], ["Fern", "#3f7d4e"], ["Mint", "#a5d3b8"], ["Lagoon", "#2f8f96"],
+      ["Rain", "#9db4c4"], ["Noon", "#6fb2dd"], ["Ink", "#27365f"], ["Plum", "#5b3b70"],
+      ["Lilac", "#b9a0d0"], ["Rose", "#df8fa2"], ["Blush", "#f3cfc4"], ["Oat", "#dccbaa"],
+      ["Cocoa", "#6b4530"], ["Slate", "#596069"], ["Soot", "#2a2a2c"], ["Chalk", "#eceae2"],
+    ];
+    chips.forEach(([name, color], i) => {
+      const x = 18 + (i % 4) * 83;
+      const y = 56 + Math.floor(i / 4) * 83;
+      fill(ctx, color, x, y, 76, 62);
+      text(ctx, name, x + 2, y + 75, 11, "#33332f", { style: "normal" });
+    });
+  }
+
+  function cat(ctx) {
+    fill(ctx, "#7fb0a4");
+    text(ctx, "Cat of the month", W / 2, 48, 36, "#1f423b", { align: "center" });
+    ellipse(ctx, 180, 420, 128, 120, "#d9813a"); // body
+    ellipse(ctx, 180, 424, 62, 96, "#f6e6cd");
+    fill(ctx, "#1f423b", 0, 424, W, 56);
+    shape(ctx, "#d9813a", [[84, 190], [88, 84], [164, 140]]);
+    shape(ctx, "#d9813a", [[276, 190], [272, 84], [196, 140]]);
+    shape(ctx, "#eeb3a0", [[98, 166], [100, 108], [142, 142]]);
+    shape(ctx, "#eeb3a0", [[262, 166], [260, 108], [218, 142]]);
+    ellipse(ctx, 180, 214, 108, 94, "#d9813a"); // head
+    for (const x of [156, 180, 204]) ellipse(ctx, x, 146, 6, 22, "#b5602a");
+    for (const side of [-1, 1]) {
+      for (const y of [214, 236]) ellipse(ctx, 180 + side * 92, y, 18, 5, "#b5602a", side * 0.15);
+      ellipse(ctx, 180 + side * 44, 204, 19, 22, "#e9dd6a");
+      ellipse(ctx, 180 + side * 44, 204, 6, 19, "#22201d");
+      ellipse(ctx, 180 + side * 19, 256, 25, 20, "#f6e6cd");
+    }
+    shape(ctx, "#c4606a", [[168, 236], [192, 236], [180, 249]]);
+    text(ctx, "Biscuit, 9, has opinions", W / 2, 459, 21, "#f6e6cd", { align: "center", style: "italic" });
+  }
+
+  function soup(ctx) {
+    fill(ctx, "#f4e3b5");
+    for (let x = 0; x < W; x += 48) fill(ctx, "rgb(214 160 74 / 35%)", x, 0, 24, H);
+    for (let y = 0; y < H; y += 48) fill(ctx, "rgb(214 160 74 / 35%)", 0, y, W, 24);
+    circle(ctx, 180, 214, 158, "#fdfaf2");
+    circle(ctx, 180, 214, 134, "#e4dccb");
+    circle(ctx, 180, 214, 128, "#cf4427");
+    ctx.strokeStyle = "#f7e4c8";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    for (let a = 0; a < 13; a += 0.1) ctx.lineTo(180 + Math.cos(a) * a * 6, 214 + Math.sin(a) * a * 6);
+    ctx.stroke();
+    for (const [x, y, turn] of [[116, 150, 0.6], [252, 156, 2.2], [232, 294, 0.2], [112, 274, 1.6]]) {
+      ellipse(ctx, x, y, 17, 8, "#3f7a3c", turn);
+    }
+    fill(ctx, "#8a2a17", 0, 408, W, 72);
+    text(ctx, "Tomato soup, no notes", 20, 453, 26, "#f7e4c8");
+  }
+
+  function smallAds(ctx) {
+    fill(ctx, "#e9e2cf");
+    text(ctx, "Small ads", 20, 48, 40, "#2b2a27");
+    fill(ctx, "#2b2a27", 20, 60, 320, 3);
+    const ads = [
+      ["WANTED", "Someone to finish", "my jigsaw. Sky only."],
+      ["FOR SALE", "Umbrella, one owner.", "Used twice, lost once."],
+      ["SWAP", "Trombone for quiet", "neighbor's forgiveness."],
+      ["FOUND", "Left glove. Left it", "where I found it."],
+      ["LESSONS", "Learn to whistle.", "Dogs welcome."],
+      ["FREE", "Zucchini. Please.", "There are so many."],
+    ];
+    ads.forEach(([title, a, b], i) => {
+      const x = 20 + (i % 2) * 166;
+      const y = 78 + Math.floor(i / 2) * 128;
+      ctx.strokeStyle = "#2b2a27";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, 154, 116);
+      text(ctx, title, x + 10, y + 32, 21, i % 3 === 1 ? "#a8352b" : "#2b2a27");
+      text(ctx, a, x + 10, y + 62, 13, "#2b2a27", { style: "normal" });
+      text(ctx, b, x + 10, y + 82, 13, "#2b2a27", { style: "normal" });
+    });
+    text(ctx, "All ads are read aloud before printing.", 20, 472, 12, "#2b2a27", { style: "italic" });
+  }
+
+  function hills(ctx) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 300);
+    sky.addColorStop(0, "#5a4a86");
+    sky.addColorStop(0.6, "#c9738c");
+    sky.addColorStop(1, "#f3b07c");
+    fill(ctx, sky);
+    [["#8d5f8f", 218, 30, 0.6], ["#694a80", 276, 26, 2.1], ["#47386a", 334, 22, 4], ["#2b2750", 390, 16, 5.2]].forEach(
+      ([color, base, height, phase]) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 6) {
+          ctx.lineTo(x, base + Math.sin(x / 52 + phase) * height + Math.sin(x / 23 + phase) * height * 0.25);
+        }
+        ctx.lineTo(W, H);
+        ctx.fill();
+      }
+    );
+    text(ctx, "The hour before", 20, 56, 38, "#fbe6cf");
+    text(ctx, "A walk, a flask, a borrowed coat.", 20, 456, 17, "#fbe6cf", { style: "italic" });
+  }
+
+  function pond(ctx) {
+    fill(ctx, "#1d5f69");
+    ctx.lineWidth = 2;
+    const rand = random(52);
+    for (let i = 0; i < 60; i++) {
+      const x = rand() * W;
+      const y = rand() * 420;
+      ctx.strokeStyle = rand() > 0.5 ? "#2f7c85" : "#174e58";
+      ctx.beginPath();
+      ctx.ellipse(x, y, 20 + rand() * 34, 5, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+    for (const [x, y, r, turn] of [[84, 104, 58, 0.3], [260, 76, 44, 2], [284, 210, 60, 4], [120, 246, 48, 5.4], [220, 348, 56, 1.1], [58, 370, 40, 3]]) {
+      ctx.fillStyle = "#6fa65a";
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, r, turn, turn + Math.PI * 1.86);
+      ctx.fill();
+      ctx.strokeStyle = "#548a45";
+      for (let i = 1; i < 8; i++) {
+        const a = turn + (i / 8) * Math.PI * 1.86;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85);
+        ctx.stroke();
+      }
+    }
+    for (const [x, y] of [[96, 96], [232, 340]]) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ellipse(ctx, x + Math.cos(a) * 17, y + Math.sin(a) * 17, 17, 8, "#f8dfe6", a);
+      }
+      circle(ctx, x, y, 9, "#eebf45");
+    }
+    fill(ctx, "#f3e7b8", 0, 428, W, 52);
+    text(ctx, "The pond keeps late hours", 20, 462, 23, "#1d5f69");
+  }
+
+  function mushrooms(ctx) {
+    fill(ctx, "#26382f");
+    fill(ctx, "#4a3426", 0, 366, W, 114);
+    speckle(ctx, 61, 160, ["#5c4332", "#3a281d"], 6, 0, 370, W, 106);
+    for (const [x, y, r, cap] of [[124, 210, 96, "#c23a2e"], [276, 268, 66, "#d98b3a"], [232, 338, 34, "#c23a2e"]]) {
+      ctx.fillStyle = "#f1e6d2";
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.24, y);
+      ctx.quadraticCurveTo(x - r * 0.2, y + r, x - r * 0.36, 388);
+      ctx.lineTo(x + r * 0.36, 388);
+      ctx.quadraticCurveTo(x + r * 0.2, y + r, x + r * 0.24, y);
+      ctx.fill();
+      ctx.fillStyle = cap;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.86, 0, Math.PI, 0);
+      ctx.fill();
+      ellipse(ctx, x, y, r, r * 0.16, "#dccbb0");
+      for (const [dx, dy, s] of [[-0.5, -0.36, 0.12], [0.02, -0.6, 0.15], [0.5, -0.32, 0.11], [-0.12, -0.27, 0.08]]) {
+        circle(ctx, x + dx * r, y + dy * r, s * r, "#f8f0e0");
+      }
+    }
+    text(ctx, "Up overnight", 20, 56, 40, "#f1e6d2");
+    text(ctx, "Look, admire, do not lick.", 20, 452, 18, "#f1e6d2", { style: "italic" });
+  }
+
+  function moths(ctx) {
+    fill(ctx, "#cfd3c4");
+    for (const [x, y, s, wing, spot] of [
+      [180, 130, 1.25, "#8c6f52", "#e6cfa4"], [98, 282, 0.85, "#6d8a72", "#e3e8c9"],
+      [264, 292, 0.9, "#a65f63", "#f0cfc0"], [180, 386, 0.55, "#5a5f7d", "#d5d8ea"],
+    ]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      for (const side of [-1, 1]) {
+        shape(ctx, wing, [[0, -18], [side * 104, -58], [side * 92, 8], [side * 34, 24], [0, 14]]);
+        shape(ctx, wing, [[0, 6], [side * 62, 18], [side * 50, 62], [side * 14, 54]]);
+        circle(ctx, side * 66, -20, 12, spot);
+        circle(ctx, side * 66, -20, 5, "#2e2a26");
+        circle(ctx, side * 38, 38, 7, spot);
+        ctx.strokeStyle = "#3c342c";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(side * 3, -28);
+        ctx.quadraticCurveTo(side * 10, -52, side * 28, -58);
+        ctx.stroke();
+      }
+      ellipse(ctx, 0, 8, 9, 40, "#3c342c");
+      ctx.restore();
+    }
+    text(ctx, "Guests at the porch light", W / 2, 464, 24, "#3c342c", { align: "center" });
+  }
+
+  function owl(ctx) {
+    fill(ctx, "#2f3560");
+    circle(ctx, 290, 86, 46, "#f1e3a9");
+    ellipse(ctx, 180, 274, 104, 140, "#7a5a42");
+    ellipse(ctx, 180, 316, 68, 92, "#d8bd94");
+    ctx.strokeStyle = "#a88560";
+    ctx.lineWidth = 3;
+    for (let row = 0; row < 6; row++) {
+      for (let x = 140 + (row % 2) * 10; x < 226; x += 20) {
+        ctx.beginPath();
+        ctx.arc(x, 258 + row * 22, 8, 0, Math.PI);
+        ctx.stroke();
+      }
+    }
+    shape(ctx, "#7a5a42", [[86, 218], [88, 118], [160, 152]]);
+    shape(ctx, "#7a5a42", [[274, 218], [272, 118], [200, 152]]);
+    for (const side of [-1, 1]) {
+      ellipse(ctx, 180 + side * 96, 300, 26, 94, "#5e4431", side * 0.14);
+      circle(ctx, 180 + side * 42, 200, 42, "#d8bd94");
+      circle(ctx, 180 + side * 42, 200, 28, "#eda73a");
+      circle(ctx, 180 + side * 42, 200, 15, "#1d1a1a");
+      circle(ctx, 180 + side * 42 + 5, 194, 5, "#fff");
+    }
+    shape(ctx, "#e2953a", [[168, 214], [192, 214], [180, 240]]);
+    fill(ctx, "#4d3627", 0, 404, W, 22);
+    text(ctx, "She's up. Are you?", W / 2, 462, 29, "#f1e3a9", { align: "center" });
+  }
+
+  const PRINT = 4 / 3;
+  PasteUp.PAGE = { w: W * PRINT, h: H * PRINT, print: PRINT };
   PasteUp.magazines = {
-    homebody: { title: "Homebody", pages: [homebodyCover, wallpaper, denim, toast, laundry] },
-    nightGarden: { title: "Night Garden", pages: [nightCover, leaves, peonies] },
+    homebody: {
+      title: "Homebody",
+      pages: [homebodyCover, smallAds, wallpaper, toast, yarn, denim, floorboards, plates, laundry, soup, paintChips, cat],
+    },
+    nightGarden: {
+      title: "Night Garden",
+      pages: [nightCover, hills, leaves, moths, pond, peonies, mushrooms, owl],
+    },
   };
 })(globalThis);
