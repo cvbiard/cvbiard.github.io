@@ -65,8 +65,9 @@ p{margin:0}.note{font-size:14px}
 ul{list-style:none;margin:2px 0 4px;padding:0}
 li{display:flex;justify-content:space-between;gap:10px}
 li b{font-variant-numeric:tabular-nums;color:var(--hot)}li.ok b{color:var(--leaf)}
-.good{cursor:grab;user-select:none;-webkit-user-select:none;display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:6px;align-items:center;font-weight:700}
-.good img{width:44px;height:44px;touch-action:none}.good small{display:block;font-size:13px;font-weight:500}.good button{padding:6px 9px;font-size:14px}
+[data-good]{cursor:grab;user-select:none;-webkit-user-select:none}[data-good] img{touch-action:none}
+.good{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:6px;align-items:center;font-weight:700}
+.good img{width:44px;height:44px}.good small{display:block;font-size:13px;font-weight:500}.good button{padding:6px 9px;font-size:14px}
 @media(min-width:701px){.low .items{grid-template-columns:repeat(5,minmax(0,1fr))}#toasts:has(+#panel:not([hidden],.low)){right:384px}}
 @media(prefers-reduced-motion:reduce){#menus,#menus.away:not(:has(:focus-visible)){transition:none}}
 @media(max-width:700px){
@@ -104,7 +105,8 @@ const TERRAIN={
 // Watered plants lose their water over DRY seconds and only grow while they have some. Each bucket click adds POUR.
 // A full meter overwaters the plant, which stops growing until the water is down to 80%.
 // Fruit left on a ripe plant for FALL seconds drops to the ground.
-const DRY=120,POUR=.25,FALL=30;
+// A plant shrivels after WILT seconds with no water, and dies DIE seconds after that unless it is watered.
+const DRY=120,POUR=.25,FALL=30,WILT=60,DIE=60;
 const PLANTS={ // grow = seconds to ripen (faster near water), water = needs watering, fruit = drops fruit
  clover:{name:'Clover',cost:4,sell:3,grow:25,water:1,on:['soil','grass']},
  strawberry:{name:'Strawberry',cost:8,sell:6,grow:40,water:1,fruit:1,on:['soil','grass']},
@@ -112,7 +114,7 @@ const PLANTS={ // grow = seconds to ripen (faster near water), water = needs wat
  reed:{name:'Reed',cost:9,sell:6,grow:40,on:['water']},
  sunflower:{name:'Sunflower',cost:12,sell:9,grow:55,water:1,on:['soil','grass']}};
 const DECOS={pebbles:{name:'Pebbles',cost:12},log:{name:'Mossy log',cost:25},pot:{name:'Clay pot',cost:30},lantern:{name:'Lantern',cost:40}};
-const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to 80%.'}}; // the tool belt
+const GEAR={shovel:{name:'Shovel',about:'Tap or drag over objects to destroy them. Decorations return half their price. Bare grass, sand, moss or water turns back to soil.'},bucket:{name:'Water bucket',about:'Tap a plant to water it. Filling its meter completely overwaters it, and it stops growing until the meter drops to 80%. A plant left dry shrivels up, then dies.'}}; // the tool belt
 const GOODS={sugar:{name:'Sugar grain',sell:5},charm:{name:'Spotted charm',sell:8},pearl:{name:'Dirt pearl',sell:10},honey:{name:'Honey drop',sell:16},glow:{name:'Glow dust',sell:20},amber:{name:'Amber chip',sell:30}};
 const need=(k,id,n)=>({k,id,n});
 const BUGS={
@@ -253,7 +255,8 @@ function step(dt){
  const fast=homes('ladybug')?1.15:1;
  S.tiles.forEach((t,i)=>{
   if(!t.p)return;const P=PLANTS[t.p],x=i%COLS,y=i/COLS|0;
-  if(P.water){t.w=Math.max(0,(t.w??.5)-dt/DRY);if(t.over&&t.w<=.8)t.over=false} // plants from older saves start half full
+  if(P.water){t.w=Math.max(0,(t.w??.5)-dt/DRY);if(t.over&&t.w<=.8)t.over=false;
+   t.dry=t.w?0:(t.dry||0)+dt;if(t.dry>=WILT+DIE){t.p=undefined;t.g=t.dry=0;t.litter=true;return}} // plants from older saves start half full
   if(t.g>=1){
    if(P.fruit&&(t.r=(t.r||0)+dt)>=FALL){t.r=0;t.g=.35;S.drops.push({x:cx(x)+(Math.random()<.5?-1:1)*rnd(16,24),y:cy(y)+rnd(18,24),id:t.p})}
    return;
@@ -298,17 +301,18 @@ function use(x,y,drag){
  }else if(tool.cat==='terrain'){
   if(t.t===tool.id)return;
   if(why)return no(why);
-  if(pay(TERRAIN[tool.id].cost)){t.t=tool.id;spots.push([x,y])}
+  if(pay(TERRAIN[tool.id].cost)){t.t=tool.id;t.litter=false;spots.push([x,y])}
  }else if(tool.id==='bucket'){
   if(why)return no(why);
-  if(t.p){t.w=Math.min(1,(t.w??.5)+POUR);if(t.w>=1)t.over=true}
+  if(t.p){t.w=Math.min(1,(t.w??.5)+POUR);t.dry=0;if(t.w>=1)t.over=true}
  }else if(tool.id==='shovel'){
   if(t.p){t.p=undefined;t.g=0}else if(t.d){const r=DECOS[t.d].cost/2|0;S.coins+=r;pop(px,py-20,'+'+r);t.d=undefined}
+  else if(t.litter)t.litter=false;
   else if(t.t!=='soil'){t.t='soil';spots.push([x,y])}
  }else{
   if(why)return no(why);
-  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=t.w=t.r=0;t.over=false}}
-  else if(pay(DECOS[tool.id].cost))t.d=tool.id
+  if(tool.cat==='plant'){if(pay(PLANTS[tool.id].cost)){t.p=tool.id;t.g=t.w=t.r=t.dry=0;t.over=t.litter=false}}
+  else if(pay(DECOS[tool.id].cost)){t.d=tool.id;t.litter=false}
  }
  ui();save();
 }
@@ -350,6 +354,7 @@ const LEAF='#3fa04c',PLANT_MODELS={
 const MODELS={
  sprout:()=>[['cyl',LEAF,[0,.08,0],[.05,.16,.05]],['ball','#6cc05a',[.09,.17,0],[.18,.05,.1],[0,0,.4]],['ball','#6cc05a',[-.09,.17,0],[.18,.05,.1],[0,0,-.4]]],
  ...Object.fromEntries(Object.entries(PLANT_MODELS).flatMap(([k,f])=>[[k,()=>f(false)],[k+'_ripe',()=>f(true)]])),
+ litter:()=>[[-.22,.1,'#9a6a35',.4],[.12,-.2,'#b98443',1.7],[.24,.14,'#7f5328',2.9],[-.06,.26,'#a8763a',4],[-.14,-.18,'#8a5c2d',5.1],[.02,.02,'#c0914e',.9]].map(([x,z,c,a],i)=>['ball',c,[x,.03+i*.008,z],[.26,.04,.14],[0,a,.12]]),
  pebbles:()=>[['ball','#8d8f96',[-.2,.12,.08],[.4,.28,.36]],['ball','#a08c7c',[.2,.11,.1],[.36,.26,.34]],['ball','#737b88',[0,.16,-.14],[.4,.36,.34]]],
  log:()=>[['cyl','#6e452b',[0,.18,0],[.36,.8,.36],[0,0,Math.PI/2]],['cyl','#d9ab74',[.41,.18,0],[.28,.02,.28],[0,0,Math.PI/2]],['ball','#5aa671',[-.18,.34,0],[.36,.12,.28]],['ball','#3f8a5a',[.12,.35,.04],[.2,.1,.2]]],
  pot:()=>[['taper','#c4623a',[0,.24,0],[.68,.48,.68]],['cyl','#dd8053',[0,.5,0],[.5,.1,.5]],['cyl','#42200f',[0,.56,0],[.38,.02,.38]],['ball','#42200f',[0,.12,.29],[.26,.3,.1]]],
@@ -397,10 +402,11 @@ const heart=(c,x,y,s,f)=>{c.fillStyle=f;c.beginPath();c.moveTo(x,y+s);c.bezierCu
 const SHAPES={ball:new THREE.SphereGeometry(.5,8,6),dome:new THREE.SphereGeometry(.5,12,5,0,6.2832,0,1.5708),box:new THREE.BoxGeometry(1,1,1),cyl:new THREE.CylinderGeometry(.5,.5,1,10),taper:new THREE.CylinderGeometry(.36,.5,1,12),cone:new THREE.ConeGeometry(.5,1,10),cone4:new THREE.ConeGeometry(.7071,1,4).rotateY(Math.PI/4),gem:new THREE.OctahedronGeometry(.5)};
 const paints={},loaded={};
 const paint=c=>paints[c]??=c[0]==='*'?new THREE.MeshBasicMaterial({color:c.slice(1)}):new THREE.MeshLambertMaterial({color:c,flatShading:true});
-// Variants of a model: 'grey' for visitors, 'ghost' for the item about to be placed, 'flat' for undiscovered bugs.
+// Variants of a model: 'grey' for visitors, 'ghost' for the item about to be placed, 'wilt' for shriveling plants, 'flat' for undiscovered bugs.
 const VARIANTS={
  grey(m){m=m.clone();const c=m.color,v=(c.getHex()>>16&255)*.3+(c.getHex()>>8&255)*.59+(c.getHex()&255)*.11,k=Math.round(v*.62+72);c.setRGB(k/255,k/255,(k+4)/255,THREE.SRGBColorSpace);return m},
  ghost(m){m=m.clone();m.transparent=true;m.opacity=.55;return m},
+ wilt(m){m=m.clone();m.color.lerp(new THREE.Color('#8a6532'),.75);return m},
  flat:()=>new THREE.MeshBasicMaterial({color:'#b9a980'})};
 function build(name,variant){ // a THREE.Group for one model
  let o;
@@ -410,6 +416,25 @@ function build(name,variant){ // a THREE.Group for one model
  const f=VARIANTS[variant];if(f)o.traverse(m=>{if(m.isMesh)m.material=f(m.material)});
  o.updateMatrixWorld(true);return o;
 }
+// Cel shading: light falls in flat steps and every shape gets a dark outline. Both looks share one set of models.
+const CEL=KEY+'-cel';let cel=true;try{cel=localStorage.getItem(CEL)!=='off'}catch{}
+const steps=new THREE.DataTexture(new Uint8Array([70,70,150,255]),4,1,THREE.RedFormat);steps.needsUpdate=true;
+const toons=new Map();
+function look(m){ // the material to draw with
+ if(!cel||m.isMeshBasicMaterial)return m;
+ if(!toons.has(m))toons.set(m,new THREE.MeshToonMaterial({color:m.color,map:m.map??null,gradientMap:steps,transparent:m.transparent,opacity:m.opacity,side:m.side,alphaTest:m.alphaTest,vertexColors:m.vertexColors}));
+ return toons.get(m);
+}
+// An outline is the shape's back faces in a dark colour, pushed outwards by a fixed number of pixels
+const lineSize={value:new THREE.Vector3(1,1,1)}; // screen width, height and line width in pixels
+const outline=from=>{const m=new THREE.MeshBasicMaterial({color:'#1c2b22',side:THREE.BackSide});
+ m.onBeforeCompile=o=>{o.uniforms.lineSize=lineSize;o.vertexShader='uniform vec3 lineSize;\n'+o.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+  vec4 away=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(transformed+${from}*.1,1.);
+  vec2 dir=(away.xy/away.w-gl_Position.xy/gl_Position.w)*lineSize.xy;
+  if(length(dir)>1e-5)gl_Position.xy+=normalize(dir)*lineSize.z*2./lineSize.xy*gl_Position.w;`)};
+ m.customProgramCacheKey=()=>'outline-'+from;return m};
+const lineSimple=outline('position'),lineCustom=outline('normal'); // the simple shapes are centred, so pushing from the middle leaves no gaps at corners
+function restyle(){for(const id in kinds)for(const p of kinds[id].parts)if(p.mesh){p.mesh.material=look(p.mat);if(p.line)p.line.visible=cel&&kinds[id].n>0}}
 const FOV=24,world=new THREE.Scene(),eye=new THREE.PerspectiveCamera(FOV,1,.5,600),sky=new THREE.HemisphereLight('#ffffff','#9aa77c',1.7),sun=new THREE.DirectionalLight('#fff3dc',2.3);
 let gl=null;
 try{gl=new THREE.WebGLRenderer({canvas:$('scene'),antialias:true})}catch{failed('This game needs WebGL, which is turned off or missing in this browser.')}
@@ -422,13 +447,15 @@ const kinds={},M=new THREE.Matrix4(),M2=new THREE.Matrix4(),Q=new THREE.Quaterni
 function kindOf(id){
  if(kinds[id])return kinds[id];
  const[name,variant]=id.split(':'),k=kinds[id]={n:0,room:0,still:variant==='still',ghost:variant==='ghost',parts:[]};
- build(name,variant).traverse(m=>{if(m.isMesh)k.parts.push({geo:m.geometry,mat:m.material,local:m.matrixWorld.clone(),mesh:null})});return k;
+ build(name,variant).traverse(m=>{if(m.isMesh)k.parts.push({geo:m.geometry,mat:m.material,local:m.matrixWorld.clone(),mesh:null,line:null,big:!Object.values(SHAPES).includes(m.geometry)||Math.max(...m.scale)>.2})});return k;
 }
 function grow(k){
  k.room=Math.max(16,k.room*2);
  for(const p of k.parts){
   const m=new THREE.InstancedMesh(p.geo,p.mat,k.room);if(p.mesh){m.instanceMatrix.array.set(p.mesh.instanceMatrix.array);world.remove(p.mesh);p.mesh.dispose()}
-  m.frustumCulled=false;m.castShadow=!k.ghost&&!p.mat.isMeshBasicMaterial;m.receiveShadow=true;world.add(p.mesh=m);
+  m.frustumCulled=false;m.castShadow=!k.ghost&&!p.mat.isMeshBasicMaterial;m.receiveShadow=true;m.material=look(p.mat);world.add(p.mesh=m);
+  if(p.line){world.remove(p.line);p.line=null}
+  if(!k.ghost&&p.big){p.line=new THREE.InstancedMesh(p.geo,Object.values(SHAPES).includes(p.geo)?lineSimple:lineCustom,k.room);p.line.instanceMatrix=m.instanceMatrix;p.line.frustumCulled=false;p.line.visible=false;world.add(p.line)}
  }
 }
 function stand(id,x,y,z,turn=0,size=1,lean=0){
@@ -436,7 +463,7 @@ function stand(id,x,y,z,turn=0,size=1,lean=0){
  M.compose(P.set(x,y,z),Q.setFromEuler(E.set(0,turn,lean)),V.setScalar(size));
  for(const p of k.parts)p.mesh.setMatrixAt(k.n,M2.multiplyMatrices(M,p.local));k.n++;
 }
-function flush(still){for(const id in kinds){const k=kinds[id];if(k.still===still)for(const p of k.parts)if(p.mesh){p.mesh.count=k.n;p.mesh.visible=k.n>0;p.mesh.instanceMatrix.needsUpdate=true}}}
+function flush(still){for(const id in kinds){const k=kinds[id];if(k.still===still)for(const p of k.parts)if(p.mesh){p.mesh.count=k.n;p.mesh.visible=k.n>0;p.mesh.instanceMatrix.needsUpdate=true;if(p.line){p.line.count=k.n;p.line.visible=cel&&k.n>0}}}}
 function clear(still){for(const id in kinds)if(kinds[id].still===still)kinds[id].n=0}
 // Pools of light on the ground at night
 const glowMap=(()=>{const e=document.createElement('canvas');e.width=e.height=64;const c=e.getContext('2d'),f=c.createRadialGradient(32,32,1,32,32,32);f.addColorStop(0,'#fff');f.addColorStop(.35,'#777');f.addColorStop(.7,'#222');f.addColorStop(1,'#000');c.fillStyle=f;c.fillRect(0,0,64,64);return new THREE.CanvasTexture(e)})();
@@ -513,10 +540,12 @@ function render(t){
  sun.target.position.set(Math.round(a.x),0,Math.round(a.z));sun.position.copy(sun.target.position).add(V.set(-14,30,12));
  if(s.right!==reach){s.left=s.bottom=-reach;s.right=s.top=reach;s.near=1;s.far=90;s.updateProjectionMatrix()}
  sun.castShadow=cam.z>.4; // too small to notice when zoomed far out, and costly in a big garden
+ lineSize.value.set(a.w,a.h,Math.max(.6,Math.min(2.5,T*cam.z*.035)));
  clear(false);glows.count=0;
  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-  const q=S.tiles[y*COLS+x];if(!q.p&&!q.d)continue;const X=cx(x)/T,Z=cy(y)/T,h=GROUND[q.t][1];
-  if(q.p){const ripe=q.g>=1,young=q.g<.15;stand(young?'sprout':ripe?q.p+'_ripe':q.p,X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),young?1.2:1.2*(ripe?1:.4+.6*q.g),still?0:Math.sin(t*1.6+X*2)*.03)}
+  const q=S.tiles[y*COLS+x];if(!q.p&&!q.d&&!q.litter)continue;const X=cx(x)/T,Z=cy(y)/T,h=GROUND[q.t][1];
+  if(q.p){const ripe=q.g>=1,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':ripe?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),(young?1.2:1.2*(ripe?1:.4+.6*q.g))*(1-.4*dry),(still||dry?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
+  if(q.litter)stand('litter',X,h,Z,hash(x,y)*6);
   if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
  }
  for(const d of S.drops)if(PLANTS[d.id]&&!PLANTS[d.id].fruit)stand(d.id+'_ripe',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,.6);else if(PLANTS[d.id])stand(d.id+'_fruit',d.x/T,heightAt(d.x,d.y),d.y/T,d.x,1.3);else stand(d.id,d.x/T,heightAt(d.x,d.y)+(still?.08:.12+Math.sin(t*3+d.x)*.05),d.y/T,still?0:t*.8,1.3);
@@ -571,10 +600,10 @@ async function loadModels(){ // fetches the files named in MODEL_FILES; a missin
 }
 
 // ---------- Interface ----------
-const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS,gear:GEAR},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={belt:'Tool belt',shop:'Shop',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
+const SETS={terrain:TERRAIN,plant:PLANTS,deco:DECOS,gear:GEAR},SHOP={terrain:'Terrain',plant:'Plants',deco:'Decor',sell:'Sell'},TITLES={belt:'Tool belt',shop:'Shop',inventory:'Inventory',journal:'Bug journal',settings:'Settings',dev:'Developer tools'};
 const put=(el,html)=>{if(el._h===html)return;const f=document.activeElement?.id;el._h=html;el.innerHTML=html;if(f&&document.activeElement===document.body)$(f)?.focus()};
 const btn=(id,data,text,on)=>`<button id="${id}" ${data}${on===undefined?'':` aria-pressed="${!!on}"`}>${text}</button>`;
-const BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10 5v5h4V5M4 10v8h6v-8M15 10v10M18 10v6"/></svg>',BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
+const PACK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V10a7 7 0 0 1 14 0v11zM9 4V2h6v2M8 21v-7h8v7M8 17h8M9 9h6"/></svg>',BELT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v5H2zM10 5v5h4V5M4 10v8h6v-8M15 10v10M18 10v6"/></svg>',BOOK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v15"/></svg>',BASKET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9.500 13v3.500M14.500 13v3.500"/></svg>';
 const price=o=>o.cost?o.cost+(o.cost===1?' coin':' coins'):'Free';
 function about(){
  if(tool.cat==='terrain')return'Drag across the garden to paint. Crops within two tiles of water grow faster.';
@@ -587,14 +616,18 @@ const VIEWS={
   const n=Object.values(S.basket).reduce((a,b)=>a+b,0),tabs=`<div class="row">${Object.entries(SHOP).map(([k,v])=>btn('s-'+k,`data-shop="${k}"`,k==='sell'&&n?`${v} (${n})`:v,shopTab===k)).join('')}</div>`;
   if(shopTab!=='sell')return tabs+`<div class="items">${Object.entries(SETS[shopTab]).map(([k,o])=>btn('i-'+k,`data-cat="${shopTab}" data-item="${k}"`,`<img alt="" src="${icon(k,'')}">${o.name}<small>${price(o)}</small>`,tool.id===k)).join('')}</div><p class="note">${tool.cat===shopTab?about()+' Tap it again to put it away.':'Pick something, then tap the garden to place it.'}</p>`;
   const ids=Object.keys(S.basket),sum=ids.reduce((a,k)=>a+S.basket[k]*value(k),0);
-  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good" data-good="${k}"><img alt="" draggable="false" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join('')+'<p class="note">Drag an item into the garden to put it back.</p>':'<p>Your basket is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
+  return tabs+(ids.length?btn('sell-all','data-act="sellall"',`Sell everything for ${sum} coins`)+ids.map(k=>`<div class="good"><img alt="" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}<small>${value(k)} coins each</small></span>${btn('one-'+k,`data-sell="${k}"`,'Sell 1')}${btn('all-'+k,`data-sell="${k}" data-all="1"`,'All')}</div>`).join(''):'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>');
+ },
+ inventory(){
+  const ids=Object.keys(S.basket);
+  return ids.length?ids.map(k=>`<div class="good" data-good="${k}"><img alt="" draggable="false" src="${icon(k,'')}"><span>${(PLANTS[k]||GOODS[k]).name} × ${S.basket[k]}</span></div>`).join('')+'<p class="note">Drag an item into the garden to put it back.</p>':'<p>Your inventory is empty. Harvest ripe crops and pick up the treasures your resident bugs leave behind.</p>';
  },
  journal(){return Object.entries(BUGS).map(([k,B])=>{
   const h=homes(k),v=touring(k),seen=S.seen[k]||dev.reveal,rows=(l,b)=>`<ul>${l.map(r=>{const a=have(r,b);return`<li class="${a>=r.n?'ok':''}"><span>${label(r)}</span><b>${r.k==='night'?(a?'Now':'Not yet'):Math.min(a,r.n)+' / '+r.n}</b></li>`}).join('')}</ul>`;
   return`<div class="bug ${sel===k?'sel':''}" id="bug-${k}"><img alt="" src="${icon(k,h?'home':seen?'seen':'unseen')}"><div><h3>${seen?B.name:'Unknown bug'}<span>${h?h+(h>MAX?'':' of '+MAX)+' living here':v?'Touring now':''}</span></h3>${seen?`<p><strong>To visit</strong></p>${rows(B.visit)}<p><strong>To move in</strong></p>${rows(B.stay,v)}${h?`<p>Leaves behind: ${GOODS[B.makes].name.toLowerCase()}</p>`:''}`:'<p>Not discovered yet.</p>'}</div></div>`}).join('')},
  settings(){
   return`<div class="field"><span>Game speed</span><div class="row">${[1,2,3].map(n=>btn('sp-'+n,`data-speed="${n}"`,n+'×',speed===n)).join('')}${btn('pause','data-act="pause"',paused?'Resume':'Pause',paused)}</div></div>
-  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain or digging, look around with two fingers or the right mouse button.</p></div>
+  <div class="field"><span>View</span><div class="row">${document.fullscreenEnabled||document.webkitFullscreenEnabled?btn('full','data-act="full"',isFull()?'Exit full screen':'Full screen',isFull()):''}${btn('zin','data-act="zin"','Zoom in')}${btn('zout','data-act="zout"','Zoom out')}${btn('recentre','data-act="recentre"','Recentre')}${btn('cel','data-act="cel"','Cel shading',cel)}</div><p class="note">Drag to look around, and scroll or pinch to zoom. While painting terrain or digging, look around with two fingers or the right mouse button.</p></div>
   <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
@@ -614,11 +647,11 @@ function ui(){
  $('clock').textContent=`Day ${1+(S.time/DAY|0)}, ${paused?'paused':night()?'night':'daytime'}`;
  const held=Object.values(S.basket).reduce((a,b)=>a+b,0)||'';
  document.querySelectorAll('[data-menu]').forEach(b=>b.setAttribute('aria-pressed',menu===b.dataset.menu&&!tucked));
- put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt'&&!tucked)+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop'&&!tucked)+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'&&!tucked));showHeld();
+ put($('tools'),btn('m-belt','data-menu="belt"',BELT+'Tool belt',menu==='belt'&&!tucked)+btn('m-shop','data-menu="shop"',BASKET+`Shop<span id="badge">${held}</span>`,menu==='shop'&&!tucked)+btn('m-inventory','data-menu="inventory"',PACK+'Inventory',menu==='inventory'&&!tucked)+btn('m-journal','data-menu="journal"',BOOK+'Journal',menu==='journal'&&!tucked));showHeld();
  $('panel').hidden=!menu;$('panel').className=low()?(tucked?'low tucked':'low')+(sliding?' sliding':''):sliding?'sliding':'';if(menu){$('ptitle').textContent=TITLES[menu];put($('body'),VIEWS[menu]());for(const k in want){const el=$('g-'+k);if(el&&el.value!==want[k]+'')el.value=want[k]}
   if(menu==='dev'){for(const k in typed){const el=$('g-'+k);if(el.value!==typed[k]+'')el.value=typed[k]}$('g-day').value=dayRate;$('day-now').textContent=dayText();$('g-pickup').value=pickup;$('pickup-now').textContent=`${pickup} tile${pickup===1?'':'s'}`;$('g-scroll').value=scrollRate;$('scroll-now').textContent=scrollRate?scrollRate+'×':'off'}}
 }
-const low=()=>['belt','shop','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
+const low=()=>['belt','shop','inventory','journal'].includes(menu); // these open above the toolbar, the others under the top right buttons
 function open(m){const was=menu&&(low()?1:2),old=$('panel').getBoundingClientRect();menu=m;const from=was&&was===(low()?1:2)?old:null;tucked=false;menuBox='';onMenu=false;want={cols:COLS,rows:ROWS};typed={...zone};cut=0;if(m!=='journal')sel='';ui();$('body').scrollTop=0;slide(from)}
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFull(){
@@ -643,6 +676,7 @@ function resize(cols,rows,force){
 const ACTS={
  resize(){resize(want.cols,want.rows)},
  sellall(){Object.keys(S.basket).forEach(k=>sell(k,true))},pause(){paused=!paused},full:toggleFull,
+ cel(){cel=!cel;restyle();try{localStorage.setItem(CEL,cel?'on':'off')}catch{}},
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
  reset(){if(sure){S=fresh();fx=[];sel='';sure=false;dirty=true;home();save();toast('A fresh garden')}else{sure=true;setTimeout(()=>{sure=false;ui()},3500)}},
  coins(){S.coins+=100;save()},grow(){S.tiles.forEach(t=>{if(t.p)t.g=1})},clear(){S.bugs=[];save()},
