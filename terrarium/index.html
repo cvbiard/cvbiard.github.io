@@ -60,7 +60,7 @@ p{margin:0}.note{font-size:14px}
 .bug h3{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bug h3 span{font:800 14px Nunito,sans-serif;color:var(--leaf)}
 .size{margin-top:8px;align-items:center}.size label{display:flex;align-items:center;gap:6px;font-weight:700}.size input{width:4.2em;min-height:40px;padding:4px 8px;font:inherit;color:inherit;background:#fff;border:2px solid #b9a980;border-radius:10px}.size input:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
-#g-day,#g-scroll,#g-pickup{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-day:focus-visible,#g-scroll:focus-visible,#g-pickup:focus-visible{outline:3px solid var(--hot)}
+button:disabled{opacity:.45;cursor:default}#g-day,#g-scroll,#g-pickup{display:block;width:100%;height:36px;margin:0;accent-color:var(--ink);cursor:pointer}#g-day:focus-visible,#g-scroll:focus-visible,#g-pickup:focus-visible{outline:3px solid var(--hot)}
 .bug .row{margin-top:6px}.bug button{font-size:14px;padding:6px 8px}
 ul{list-style:none;margin:2px 0 4px;padding:0}
 li{display:flex;justify-content:space-between;gap:10px}
@@ -122,7 +122,7 @@ const POUR=num('water.bucketFills',.01,1),SOAKED=num('water.overwateredUntil',0,
 const FALL=num('growing.fruitFallsAfterSeconds'),REGROW=num('growing.regrowsFrom',0,1),LADY=num('growing.ladybugResidentGrowthSpeed',.01);
 // Trees bear a new fruit every BEAR seconds once grown. item = what they give.
 const TREES=['apple','cherry','orange'],TREE=num('trees.size',.1,10),BEAR=num('trees.secondsPerFruit',.1),HEAP=num('trees.mostFallenFruitPerTree');
-const PLANTS=group('plants',['clover','strawberry','mushroom','reed','sunflower',...TREES],(p,k)=>({name:text(p+'.name'),cost:num(p+'.seedCost'),sell:num(p+'.sellsFor'),grow:num(p+'.growSeconds',.1),water:yes(p+'.needsWater'),on:grounds(p+'.growsOn'),
+const PLANTS=group('plants',['clover','strawberry','mushroom','reed','sunflower','saguaro','pricklypear','aloe','echeveria','drygrass','longgrass','tulip','poppy','lavender','bluebell',...TREES],(p,k)=>({name:text(p+'.name'),cost:num(p+'.seedCost'),sell:num(p+'.sellsFor'),grow:num(p+'.growSeconds',.1),water:yes(p+'.needsWater'),on:grounds(p+'.growsOn'),
  fruit:k==='strawberry'||TREES.includes(k),...(TREES.includes(k)?{tree:true,item:text(p+'.fruit')}:{})}));
 // Weeds come up by themselves on empty tiles, and grow without water
 const WEEDS=group('weeds.kinds',['dandelion','thistle','nettle','crabgrass'],p=>({name:text(p+'.name'),grow:num(p+'.growSeconds',.1),on:grounds(p+'.growsOn')}));
@@ -181,7 +181,7 @@ function have(r,bug){
  if(r.k==='night')return night()?1:0;
  return bug?.ate?.[r.id]||0;
 }
-const plural=(s,n)=>n===1?s:s==='Strawberry'?'strawberries':s.endsWith('y')?s.slice(0,-1)+'ies':s==='Pebbles'?'pebble piles':s+'s';
+const plural=(s,n)=>n===1?s:s==='Strawberry'?'strawberries':s.endsWith('y')?s.slice(0,-1)+'ies':s==='Pebbles'?'pebble piles':s.endsWith('actus')?s.slice(0,-2)+'i':s.endsWith('grass')?s:s+'s';
 function label(r){
  const low=s=>s.toLowerCase();
  if(r.k==='terrain')return TERRAIN[r.id].name+' tiles';
@@ -313,8 +313,9 @@ function wish(sp){
  return Math.max(0,(list.length?100*list.reduce((a,r)=>a+Math.min(1,have(r)/r.n),0)/list.length:100)-Math.min(GRUMPS,GRUMP*S.tiles.filter(t=>t.weed).length));
 }
 let damp=new Set(),dampIn=0,dampOf=null; // tiles near water, worked out once a second
+const holdTime=()=>{if(dayLock!=='cycle')S.time=(Math.floor(S.time/DAY)+(dayLock==='night'?.78:.3))*DAY}; // permanent day or night stops the clock there
 function step(dt){
- S.time+=dt*dayRate; // only day and night use this clock
+ if(dayLock==='cycle')S.time+=dt*dayRate;else holdTime(); // only day and night use this clock
  const fast=homes('ladybug')?LADY:1;
  if((dampIn-=dt)<=0||dampOf!==S.tiles){dampIn=1;dampOf=S.tiles;damp=new Set();S.tiles.forEach((t,i)=>{if(t.t==='water')for(let a=-NEAR;a<=NEAR;a++)for(let c=-NEAR;c<=NEAR;c++)if(at(i%COLS+a,(i/COLS|0)+c))damp.add(i+a+c*COLS)})}
  S.tiles.forEach((t,i)=>{
@@ -338,7 +339,7 @@ function step(dt){
   if(ok.length)spawn(pick(newer.length?newer:ok));
  }
  if((S.dew-=dt)<=0){S.dew=rnd(...DEW);if(S.drops.filter(d=>d.id==='dew').length<DEWS)S.drops.push({x:cx(Math.random()*COLS|0),y:cy(Math.random()*ROWS|0),id:'dew'})}
- if((S.weeds=(S.weeds??60)-dt)<=0){S.weeds=rnd(...SPROUT);
+ if(weedy&&(S.weeds=(S.weeds??60)-dt)<=0){S.weeds=rnd(...SPROUT);
   const kind=pick(Object.keys(WEEDS)),room=S.tiles.filter(t=>!t.p&&!t.d&&!t.stump&&!t.weed&&WEEDS[kind].on.includes(t.t));
   if(room.length&&S.tiles.filter(t=>t.weed).length<S.tiles.length/CROWD)Object.assign(pick(room),{weed:kind,wg:0});
  }
@@ -356,7 +357,7 @@ function refusal(x,y){ // why the held item can't go here, or '' if it can
   if(t.p&&!PLANTS[t.p].on.includes(tool.id))return`Remove the ${PLANTS[t.p].name.toLowerCase()} first`;
   return t.d&&t.d!=='bridge'&&tool.id==='water'?'Remove the decoration first':'';
  }
- if(tool.id==='bucket')return t.p&&!thirsty(t)?`${PLANTS[t.p].name}s don’t need watering`:'';
+ if(tool.id==='bucket')return t.p&&!thirsty(t)?`The ${PLANTS[t.p].name.toLowerCase()} doesn’t need watering`:'';
  if(tool.id==='shovel')return t.p&&PLANTS[t.p].tree?'Cut the tree down with the axe first':'';
  if(tool.id==='axe')return t.p&&!PLANTS[t.p].tree?'The axe only cuts trees':'';
  if(tool.cat!=='plant'&&tool.cat!=='deco')return'';
@@ -468,6 +469,22 @@ const BRIDGES={
  bridge_deck:()=>[['box','#a87344',[0,HIGH_DECK-.03,0],[1,.05,1]],...[-.44,.44].flatMap(x=>[-.44,.44].flatMap(z=>postAt(x,HIGH_DECK,z)))],
  bridge_rail:()=>[['box',RED,[.44,HIGH_DECK+.28,0],[.06,.06,.88]],['box',RED,[.44,HIGH_DECK+.13,0],[.035,.035,.88]],['box',RED,[.47,HIGH_DECK-.05,0],[.06,.09,1]]],
  bridge_step:()=>[['box','#b98452',[.56,.13,0],[.18,.2,.7]]]};
+// Sand plants
+const STIFF=['saguaro','pricklypear','echeveria']; // these don't sway
+const blades=(n,cols,h,spread)=>Array.from({length:n},(_,i)=>{const a=i*2.4,d=.05+spread*Math.sqrt(i/n),k=h*(.7+.3*Math.cos(i*1.7)),x=Math.cos(a)*d,z=Math.sin(a)*d;return['cone',cols[i%cols.length],[x*1.3,k/2,z*1.3],[.07,k,.07],[z*1.3,0,-x*1.3]]});
+const pad=(x,y,z,s,a,c='#5b9a55')=>['ball',c,[x,y,z],[.3*s,.4*s,.13*s],[0,0,a]];
+const stem=(x,z,h)=>['cyl','#4c9245',[x,h/2,z],[.035,h,.035]],BUNCH=[[0,0,1],[-.2,.1,.8],[.19,.13,.86],[.05,-.2,.74]]; // four stalks: x, z, height
+Object.assign(PLANT_MODELS,{
+ saguaro:r=>[['cyl','#4d8c4f',[0,.42,0],[.24,.84,.24]],['ball','#4d8c4f',[0,.84,0],[.24,.24,.24]],...[[-1,.36,.3],[1,.5,.24]].flatMap(([d,y,h])=>[['cyl','#5a9c5a',[d*.17,y,0],[.13,.24,.13],[0,0,Math.PI/2]],['cyl','#5a9c5a',[d*.27,y+h/2,0],[.14,h,.14]],['ball','#5a9c5a',[d*.27,y+h,0],[.14,.14,.14]],['ball','#5a9c5a',[d*.27,y,0],[.14,.14,.14]]]),...(r?[['ball','#ff7fa8',[0,.98,0],[.17,.1,.17]],['ball','#fff0b8',[0,1.02,0],[.08,.07,.08]],['ball','#ff7fa8',[-.27,.74,0],[.12,.08,.12]]]:[])],
+ pricklypear:r=>[pad(0,.2,0,1.05,0),pad(-.17,.47,.02,.85,.5,'#69a861'),pad(.17,.48,-.02,.9,-.45,'#69a861'),pad(.03,.62,.01,.7,.05),...(r?[[-.3,.63],[-.17,.68],[.2,.7],[.32,.62],[.04,.79]].map(([x,y])=>['ball','#c9265d',[x,y,.01],[.1,.14,.1]]):[])],
+ aloe:r=>[...ring(8,.13,(x,z,i)=>['cone',i%2?'#5fa583':'#74b894',[x*1.5,.2,z*1.5],[.11,.44,.11],[z*5,0,-x*5]]),['cone','#74b894',[0,.25,0],[.12,.5,.12]],...(r?[['cyl','#7d9a5a',[0,.5,0],[.035,.5,.035]],['cone','#f2743a',[0,.8,0],[.15,.32,.15]]]:[])],
+ echeveria:r=>[...ring(8,.25,(x,z,i)=>['ball',r?'#d58fa6':'#7fb3a2',[x,.08,z],[.26,.07,.16],[0,-i*.785,.35]]),...ring(6,.14,(x,z,i)=>['ball','#93c7b4',[x,.14,z],[.22,.07,.14],[0,-i*1.047,.6]]),['ball','#b5dccb',[0,.18,0],[.16,.16,.16]]],
+ drygrass:r=>[...blades(13,['#d3b25f','#bd9a4a','#e2c67c'],.68,.2),...(r?[[-.14,.05],[.12,.1],[.02,-.13]].map(([x,z])=>['ball','#a87c3c',[x*1.7,.7,z*1.7],[.07,.2,.07]]):[])],
+ longgrass:r=>[...blades(15,['#3f9440','#58ad48','#74c258'],.72,.2),...(r?[[-.14,.05],[.12,.1],[.02,-.13]].map(([x,z])=>['ball','#c9d889',[x*1.7,.74,z*1.7],[.06,.2,.06]]):[])],
+ tulip:r=>BUNCH.flatMap(([x,z,k],i)=>[stem(x,z,.55*k),['ball','#5dab54',[x+.07,.16,z],[.07,.32,.05],[0,0,-.35]],['ball',r?['#e8384f','#ffc52e','#e8384f','#f27fb0'][i]:'#8cc06a',[x,.6*k,z],r?[.17,.23,.17]:[.09,.14,.09]]]),
+ poppy:r=>BUNCH.flatMap(([x,z,k])=>[stem(x,z,.5*k),['ball','#5dab54',[x-.06,.07,z],[.18,.05,.08]],...(r?[['ball','#e2331f',[x,.52*k,z],[.27,.1,.27]],['ball','#231a1c',[x,.57*k,z],[.09,.06,.09]]]:[['ball','#7fae62',[x,.52*k,z],[.08,.12,.08]]])]),
+ lavender:r=>[...BUNCH,[-.1,-.16,.9],[.27,-.05,.7]].flatMap(([x,z,k])=>[['cyl','#7d9f78',[x,.24*k,z],[.03,.48*k,.03]],...[0,1,2].map(j=>['ball',r?(j%2?'#9a73d6':'#8259c4'):'#9db294',[x,(.46+j*.1)*k,z],[.13-j*.025,.12,.13-j*.025]])]),
+ bluebell:r=>BUNCH.flatMap(([x,z,k])=>[stem(x,z,.6*k),['ball','#4a9a4c',[x,.12,z+.07],[.05,.3,.06],[.4,0,0]],...[[.08,.58],[-.08,.5],[.08,.4]].map(([d,y])=>['cone',r?'#5470dd':'#86b06f',[x+d,y*k,z],r?[.13,.15,.13]:[.07,.1,.07]])])});
 // A seed packet with a small picture of the grown plant on it
 const packet=k=>{const n=PLANTS[k].tree?.27:.4;return[['box','#f6ecd2',[0,.3,0],[.5,.6,.06]],['box','#c9a463',[0,.57,0],[.51,.07,.07]],...PLANT_MODELS[k](true).map(([a,c,p,s,q])=>[a,c,[p[0]*n,p[1]*n+.09,p[2]*n*.3+.06],[s[0]*n,s[1]*n,s[2]*n],...(q?[q]:[])])]};
 const MODELS={
@@ -692,7 +709,7 @@ function render(t){
   const q=S.tiles[y*COLS+x];if(!q.p&&!q.d&&!q.litter&&!q.stump&&!q.weed)continue;const X=cx(x)/T,Z=cy(y)/T,h=GROUND[q.t][1];
   if(q.stump)stand('stump',X,h,Z,hash(x,y)*6,.6+.6*q.stump);
   if(q.weed)stand(q.weed,X,h,Z,hash(x,y)*6,.35+.75*q.wg,still?0:Math.sin(t*1.6+X*2)*.03);
-  if(q.p){const full=ripe(q),tree=PLANTS[q.p].tree,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':full?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'),(young?1.2:tree?treeSize(q):1.2*(full?1:.4+.6*q.g))*(1-.4*dry),(still||dry?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
+  if(q.p){const full=ripe(q),tree=PLANTS[q.p].tree,young=q.g<.15,dry=Math.max(0,Math.min(1,((q.dry||0)-WILT)/DIE));stand((young?'sprout':full?q.p+'_ripe':q.p)+(dry?':wilt':''),X,h,Z,hash(x,y)*6*(q.p!=='sunflower'&&q.p!=='pricklypear'),(young?1.2:tree?treeSize(q):1.2*(full?1:.4+.6*q.g))*(1-.4*dry),(still||dry||STIFF.includes(q.p)?0:Math.sin(t*1.6+X*2)*.03)+dry*.5)}
   if(q.litter)stand('litter',X,h,Z,hash(x,y)*6);
   if(q.d==='bridge')standBridge(x,y,'');
   else if(q.d){stand(q.d,X,h,Z);if(q.d==='lantern'&&n>0)glow(X,h+.13,Z,5,'#ffbe5a',.4*n)}
@@ -787,9 +804,10 @@ const VIEWS={
   <div class="field"><span>Saved garden</span><div class="row">${btn('reset','data-act="reset"',sure?'Erase and restart?':'New game')}</div><p class="note">${saveFailed?'This browser isn’t letting the garden save, so progress will be lost when you leave.':`Your garden saves by itself in this browser${savedAt?', last at '+new Date(savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}. Come back on this device and browser to carry on. Clearing the browser’s site data erases it.`}</p></div>`;
  },
  dev(){
-  return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"',night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
+  return`<div class="field"><span>Money and time</span><div class="row">${btn('d-money','data-dev="money"','Infinite money',dev.money)}${btn('d-coins','data-act="coins"','Add 100 coins')}${btn('d-night','data-act="night"'+(dayLock==='cycle'?'':' disabled'),night()?'Skip to day':'Skip to night')}${btn('sp-10','data-speed="10"','10× speed',speed===10)}</div></div>
+   <div class="field"><span>Time of day</span><div class="row">${Object.entries(LOCKS).map(([k,n])=>btn('t-'+k,`data-time="${k}"`,n,dayLock===k)).join('')}</div></div>
    <div class="field"><label for="g-day">Day and night speed: <output id="day-now" for="g-day"></output></label><input id="g-day" type="range" min="0" max="10" step="0.1"><small>Changes only the clock. Bugs and plants keep their own pace.</small></div>
-  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-growth','data-dev="growth"','Show growth meters',dev.growth)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
+  <div class="field"><span>Garden</span><div class="row">${btn('d-grow','data-act="grow"','Ripen all crops')}${btn('d-freeze','data-dev="freeze"','Visitors never leave',dev.freeze)}${btn('d-reveal','data-dev="reveal"','Reveal journal',dev.reveal)}${btn('d-info','data-dev="info"','Debug overlay',dev.info)}${btn('d-growth','data-dev="growth"','Show growth meters',dev.growth)}${btn('d-weeds','data-act="weeds"','No new weeds',!weedy)}${btn('d-clear','data-act="clear"','Remove all bugs')}</div></div>
   <div class="field"><span>Garden size, now ${COLS} × ${ROWS} tiles</span><div class="row">${Object.entries(SIZES).map(([k,[c,r]])=>btn('z-'+k,`data-size="${c},${r}"`,`${k} <small>${c} × ${r}</small>`,COLS===c&&ROWS===r)).join('')}</div>
   <div class="row size"><label>Wide <input id="g-cols" type="number" inputmode="numeric" min="${SIZE.min[0]}" max="${SIZE.max[0]}"></label><label>Tall <input id="g-rows" type="number" inputmode="numeric" min="${SIZE.min[1]}" max="${SIZE.max[1]}"></label>${btn('g-apply','data-act="resize"',cut?`Cut off ${cut} used tile${cut>1?'s':''}?`:'Apply')}</div><p class="note">From ${SIZE.min.join(' × ')} up to ${SIZE.max.join(' × ')}. Tiles are added or removed evenly around the edges.</p></div>
   <div class="field"><label for="g-pickup">Pick-up distance: <output id="pickup-now" for="g-pickup"></output></label><input id="g-pickup" type="range" min="0.25" max="10" step="0.25"></div>
@@ -833,6 +851,7 @@ const ACTS={
  resize(){resize(want.cols,want.rows)},
  sellall(){Object.keys(S.basket).forEach(k=>sell(k,true))},pause(){paused=!paused},full:toggleFull,
  cel(){cel=!cel;restyle();try{localStorage.setItem(CEL,cel?'on':'off')}catch{}},
+ weeds(){weedy=!weedy;try{localStorage.setItem(WEEDY,weedy?'on':'off')}catch{}},
  zin(){zoom(1.25)},zout(){zoom(.8)},recentre(){home()},
  reset(){if(sure){S=fresh();fx=[];sel='';sure=false;dirty=true;home();save();toast('A fresh garden')}else{sure=true;setTimeout(()=>{sure=false;ui()},3500)}},
  coins(){S.coins+=100;save()},grow(){S.tiles.forEach(t=>{if(t.p)t.g=t.f=1})},clear(){S.bugs=[];save()},
@@ -846,6 +865,7 @@ document.addEventListener('click',e=>{
  else if(d.item){tool={cat:d.cat,id:d.item};if(innerWidth<=700&&low())menu=''}
  if(d.sell)sell(d.sell,d.all);
  if(d.speed)speed=speed===10&&d.speed==='10'?1:+d.speed;
+ if(d.time){dayLock=d.time;holdTime();try{localStorage.setItem(LOCK,dayLock)}catch{}}
  if(d.dev)dev[d.dev]=!dev[d.dev];
  if(d.summon)spawn(d.summon,true);
  if(d.resident)addResident(d.resident);
@@ -885,7 +905,9 @@ const fingers=new Map();let drag=null,pinch=0,tap={at:-1e9,tile:''}; // tap is t
 const block=()=>{if(!drag?.area)return null;const[a,b]=drag.area,[c,d]=drag.end;return[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)]};
 const span=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 const DAYRATE=KEY+'-day';let dayRate=num('settings.daySpeed',0,10);{const n=parseFloat(chosen(DAYRATE,dayRate));if(n>=0&&n<=10)dayRate=n}
-const dayText=()=>{if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
+const LOCK=KEY+'-time',LOCKS={cycle:'Normal cycle',day:'Always day',night:'Always night'};let dayLock=text('settings.timeOfDay');if(!LOCKS[dayLock])wrong('“settings.timeOfDay” should be cycle, day or night.');{const v=chosen(LOCK,dayLock);if(LOCKS[v])dayLock=v}
+const WEEDY=KEY+'-weeds';let weedy=yes('settings.newWeedsAppear');{const v=chosen(WEEDY,weedy);if(v)weedy=v!=='off'}
+const dayText=()=>{if(dayLock!=='cycle')return'stopped';if(!dayRate)return'stopped';const s=Math.round(DAY/dayRate),m=s/60;return`${dayRate}×, a full day takes ${s<90?s+' seconds':+m.toFixed(1)+' minutes'}`};
 const RATE=KEY+'-scroll';let scrollRate=num('settings.edgeScrollSpeed',0,3);{const n=parseFloat(chosen(RATE,scrollRate));if(n>=0&&n<=3)scrollRate=n}
 const PICKUP=KEY+'-pickup';let pickup=num('settings.pickUpDistanceTiles',.25,10);{const n=parseFloat(chosen(PICKUP,pickup));if(n>=.25&&n<=10)pickup=n} // tiles
 // Scroll zone depths in pixels. The top one is separate because browser bars sit above it; full screen uses the side size there.
