@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=4';
-import { openRoom, joinRoom, random } from './net.js?v=4';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=5';
+import { openRoom, joinRoom, random } from './net.js?v=5';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];

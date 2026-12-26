@@ -126,7 +126,7 @@ button:disabled{opacity:.5;cursor:default}
   <li>Marbles travel clockwise. A <b>6</b> earns another roll.</li>
   <li>Land exactly on a rival’s marble to send it back to base.</li>
   <li>You can’t land on or pass your own marbles.</li>
-  <li>The <b>center hole</b> is a shortcut. It counts as one step past any inner corner, and you must land there exactly. Only a <b>1</b> gets you out, to any of the four inner corners.</li>
+  <li>The <b>center hole</b> is a shortcut. You can only enter from the inside corner of the row you come out on, the one your color’s star point aims at. The center counts as one step past it, and you must land there exactly. Only a <b>1</b> gets you out, to any of the four inside corners.</li>
   <li>Taking the center earns a <b>backward roll</b>. You must move one marble back that many spaces if you can, yours or a rival’s. It can’t pass or land on its owner’s other marbles, or go back past its owner’s start hole. Landing on anyone else’s marble bumps it.</li>
   <li>After a full lap, turn up your own color’s row. You need an exact roll to fit. Marbles there can’t be bumped, but a backward roll can pull one out unless it’s as far in as it can go.</li>
   <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
@@ -144,6 +144,6 @@ button:disabled{opacity:.5;cursor:default}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
 "integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
 <script type="module">
-import('./game.js?v=5').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+import('./game.js?v=6').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
 </script>
 </body></html>

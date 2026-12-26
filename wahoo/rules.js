@@ -5,7 +5,8 @@
 //   -1 base · 0 start · 1..69 track (69 is the tip of its own arm)
 //   70..73 home row · CENTER the hole in the middle
 export const BASE = -1, LAST = 69, GOAL = 73, CENTER = 99;
-export const CORNERS = [6, 24, 42, 60]; // inner corners: the ways in and out of the centre
+export const CORNERS = [6, 24, 42, 60]; // inner corners: the ways out of the centre
+export const ENTRY = CORNERS[0]; // the only way in: the inside corner of your own starting row
 export const onTrack = p => p >= 0 && p <= LAST;
 export const isHome = p => p > LAST && p <= GOAL;
 export const trackHole = (seat, p) => (seat * 18 + 3 + p) % 72;
@@ -47,8 +48,7 @@ export function legalMoves(g, seat, roll) {
     } else {
       const steps = n => Array.from({ length: n }, (_, i) => p + i + 1);
       if (p + roll <= GOAL) add(m, p, steps(roll), p + roll > LAST ? 'home' : 'move');
-      const corner = p + roll - 1;
-      if (CORNERS.includes(corner)) add(m, p, [...steps(roll - 1), CENTER], 'center');
+      if (p <= ENTRY && p + roll - 1 === ENTRY) add(m, p, [...steps(roll - 1), CENTER], 'center');
     }
   });
   return out;
@@ -98,7 +98,7 @@ function danger(g, seat, p) {
   for (const s of g.seats) {
     if (s === seat) continue;
     if (p === CENTER) {
-      for (const q of g.pos[s]) if (onTrack(q) && CORNERS.some(c => c - q >= 0 && c - q <= 5)) ways++;
+      for (const q of g.pos[s]) if (onTrack(q) && ENTRY - q >= 0 && ENTRY - q <= 5) ways++;
       continue;
     }
     const hole = trackHole(seat, p);
