@@ -559,6 +559,7 @@ function watchSeat() {
 $('nudge').onclick = cover;
 
 // The one die in the game: the same fair roll for every player at every difficulty.
+// The Dev menu can replace your own rolls, and only when you play alone.
 const rollDie = () => 1 + Math.floor(Math.random() * 6);
 
 async function run() {
@@ -569,7 +570,7 @@ async function run() {
     match.away = online ? online.people.filter(p => !p.link && p.seat !== me).map(p => p.seat) : [];
     announce({ t: 'turn', game: clone(game), match: clone(match), speed: prefs.speed });
     if (isComputer(seat)) await wait(350); else await decide(seat, 'roll');
-    const n = rollDie();
+    const n = (seat === me && !online && devRoll) || rollDie();
     game.stats[seat].rolls++;
     await announce({ t: 'roll', seat, n });
     const moves = movesFor(seat, n);
@@ -824,6 +825,7 @@ function openNew() {
   $('d-new').returnValue = '';
   $('d-new').showModal(); $('start').focus();
 }
+let devRoll = 0; // 0 = random. Lasts until the page is closed.
 let playing = false, savedGame = store.get('game3');
 if (!Array.isArray(savedGame?.game?.pos) || !savedGame.match) savedGame = null;
 $('d-new').addEventListener('close', () => {
@@ -848,7 +850,17 @@ $('b-view').title = 'Switch between tilted and overhead';
 function labels() {
   $('b-speed').textContent = `Speed ${prefs.speed}×`; $('b-sound').textContent = prefs.sound ? 'Sound on' : 'Sound off';
   $('b-speed').hidden = online?.role === 'guest'; // the host sets the pace
+  $('b-dev').hidden = !!online; if (online) showDev(false);
+  $('b-dev').textContent = devRoll ? `Dev: ${devRoll}` : 'Dev';
+  for (const b of $('dev').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.roll === devRoll);
 }
+function showDev(open) { $('dev').hidden = !open; $('b-dev').setAttribute('aria-expanded', open); }
+$('b-dev').onclick = () => showDev($('dev').hidden);
+$('dev').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  devRoll = +b.dataset.roll; labels();
+  if (e.detail) b.blur(); // after a click, Space should roll again
+};
 $('b-speed').onclick = () => { prefs.speed = { 1: 2, 2: 4 }[prefs.speed] ?? 1; labels(); savePrefs(); };
 $('b-sound').onclick = () => { prefs.sound = !prefs.sound; labels(); savePrefs(); };
 
