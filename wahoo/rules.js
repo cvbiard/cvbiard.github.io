@@ -54,13 +54,21 @@ export function legalMoves(g, seat, roll) {
   return out;
 }
 
-// Reaching the centre earns a roll that may push any marble on the track backwards,
-// whoever owns it. It can't pass or land on its owner's other marbles, or go back
-// past its owner's start hole. Marbles in base, home rows and the centre stay put.
+// A marble is settled when it can't get any further into its home row.
+export function settled(g, seat, p) {
+  if (!isHome(p)) return false;
+  for (let q = p + 1; q <= GOAL; q++) if (!ownAt(g, seat, q)) return false;
+  return true;
+}
+
+// Reaching the centre earns a roll that must push a marble backwards, whoever owns
+// it. That can pull one out of a home row unless it's settled. It can't pass or land
+// on its owner's other marbles, or go back past its owner's start hole. Marbles in
+// base and the centre stay put.
 export function backMoves(g, by, roll) {
   const out = [];
   for (const seat of g.seats) g.pos[seat].forEach((from, marble) => {
-    if (!onTrack(from) || from - roll < 0) return;
+    if (!(onTrack(from) || isHome(from)) || settled(g, seat, from) || from - roll < 0) return;
     const path = Array.from({ length: roll }, (_, i) => from - i - 1), to = from - roll;
     if (path.some(p => ownAt(g, seat, p))) return;
     out.push({ seat, marble, by, from, to, path, kind: 'back', bump: rivalAt(g, seat, to) });
@@ -119,15 +127,14 @@ function score(g, seat, careful) {
 }
 
 // level: 0 easy (often picks at random), 1 fair (pushes ahead), 2 sharp (weighs risk)
-// Backward moves are optional, so null (leave everything alone) can win those.
 export function chooseMove(g, moves, level, random = Math.random) {
   if (!moves.length) return null;
-  const by = moves[0].by ?? moves[0].seat, optional = moves[0].kind === 'back';
+  const by = moves[0].by ?? moves[0].seat;
   if (level === 0 && random() < 0.6) {
-    const some = optional ? moves.filter(m => m.seat !== by) : moves;
-    return some[Math.floor(random() * some.length)] ?? null;
+    const rivals = moves.filter(m => m.seat !== by), some = rivals.length ? rivals : moves;
+    return some[Math.floor(random() * some.length)];
   }
-  let best = null, top = optional ? score(g, by, level === 2) : -Infinity;
+  let best = null, top = -Infinity;
   for (const mv of moves) {
     const t = { ...g, pos: g.pos.map(r => r.slice()), stats: g.stats.map(s => ({ ...s })) };
     applyMove(t, mv);

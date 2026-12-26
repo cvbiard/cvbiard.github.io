@@ -51,7 +51,7 @@ fieldset{border:0;padding:0;margin:18px 0 0}legend{font-weight:800;padding:0;mar
 .opts input:checked+span{background:var(--ink);color:#fff;box-shadow:none}
 .check{display:flex;gap:10px;align-items:center;margin-top:16px;min-height:44px;cursor:pointer}.check input{width:20px;height:20px;accent-color:var(--ink);flex:none}
 #tags .owned{box-shadow:inset 0 -4px var(--c),var(--lift);padding-bottom:8px}
-#skip,#nudge{pointer-events:auto;box-shadow:var(--lift);min-height:48px;white-space:nowrap}
+#nudge{pointer-events:auto;box-shadow:var(--lift);min-height:48px;white-space:nowrap}
 .wide{display:block;width:100%;min-height:50px;margin-top:10px}
 input.text{font:500 17px Karla,system-ui,sans-serif;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:10px;min-height:46px;padding:6px 12px;width:100%;min-width:0}
 input.text:focus{outline:3px solid var(--ink);outline-offset:1px}
@@ -80,7 +80,7 @@ button:disabled{opacity:.5;cursor:default}
 </nav>
 <ul id="players" aria-label="Players and marbles home"></ul>
 <div id="tags" role="group" aria-label="Your moves"></div>
-<div id="bar"><p id="say" role="status" hidden></p><button id="skip" hidden>Leave them</button><button id="nudge" hidden></button><button id="roll" hidden>Roll</button></div>
+<div id="bar"><p id="say" role="status" hidden></p><button id="nudge" hidden></button><button id="roll" hidden>Roll</button></div>
 <div id="shout" aria-hidden="true"></div>
 
 <dialog id="d-new" aria-labelledby="t-new"><form method="dialog">
@@ -127,8 +127,8 @@ button:disabled{opacity:.5;cursor:default}
   <li>Land exactly on a rival’s marble to send it back to base.</li>
   <li>You can’t land on or pass your own marbles.</li>
   <li>The <b>center hole</b> is a shortcut. It counts as one step past any inner corner, and you must land there exactly. Only a <b>1</b> gets you out, to any of the four inner corners.</li>
-  <li>Taking the center earns a <b>backward roll</b>. You may move any one marble on the track back that many spaces, yours or a rival’s. It can’t pass or land on its owner’s other marbles, or go back past its owner’s start hole. Landing on anyone else’s marble bumps it. You can also leave them all alone.</li>
-  <li>After a full lap, turn up your own color’s row. Marbles there are safe, even from backward rolls. You need an exact roll to fit.</li>
+  <li>Taking the center earns a <b>backward roll</b>. You must move one marble back that many spaces if you can, yours or a rival’s. It can’t pass or land on its owner’s other marbles, or go back past its owner’s start hole. Landing on anyone else’s marble bumps it.</li>
+  <li>After a full lap, turn up your own color’s row. You need an exact roll to fit. Marbles there can’t be bumped, but a backward roll can pull one out unless it’s as far in as it can go.</li>
   <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
  </ul>
  <p>Tap the die or press Space to roll. Tap a marble or press its number to move. Drag to turn the board, and pinch or scroll to zoom.</p>
@@ -144,6 +144,6 @@ button:disabled{opacity:.5;cursor:default}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
 "integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
 <script type="module">
-import('./game.js?v=3').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+import('./game.js?v=4').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
 </script>
 </body></html>

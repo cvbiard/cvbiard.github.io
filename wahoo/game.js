@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=2';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=3';
 import { openRoom, joinRoom, random } from './net.js?v=3';
 
 const $ = id => document.getElementById(id);
@@ -402,13 +402,12 @@ function askRoll() {
   return new Promise(done => { rollNow = () => { rollNow = null; $('roll').hidden = true; document.activeElement?.blur?.(); done(); }; });
 }
 $('roll').onclick = () => rollNow?.();
-$('skip').onclick = () => { if (pick) { const { done } = pick; clearPick(); done(null); } };
 
 const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back' };
 const word = mv => mv.bump ? 'Bump' : WORD[mv.kind];
 const key = mv => `${mv.seat}-${mv.marble}`;
 let tags = [];
-function askMove(moves) { return new Promise(done => { pick = { moves, chosen: null, done }; $('skip').hidden = moves[0].kind !== 'back'; showTags(); }); }
+function askMove(moves) { return new Promise(done => { pick = { moves, chosen: null, done }; showTags(); }); }
 const chosenMoves = () => pick && pick.chosen !== null ? pick.moves.filter(m => key(m) === pick.chosen) : [];
 // One tag per marble; if that marble has several places to go, tags move to the holes.
 function showTags() {
@@ -436,7 +435,7 @@ function choose(moves) {
   const { done } = pick; clearPick(); done(moves[0]);
 }
 function unchoose() { if (pick && pick.chosen !== null) { pick.chosen = null; say('Pick a marble'); showTags(); } }
-function clearPick() { pick = null; tags = []; $('tags').replaceChildren(); $('skip').hidden = true; mark([]); }
+function clearPick() { pick = null; tags = []; $('tags').replaceChildren(); mark([]); }
 function clearPrompts() { rollNow = null; $('roll').hidden = true; clearPick(); }
 
 const _v = new THREE.Vector3();
@@ -496,7 +495,7 @@ async function show(ev) {
     if (online?.role === 'guest') { ({ game, match } = ev); online.speed = ev.speed; placeBalls(); wake(); }
     showPlayers();
     const s = game.turn;
-    say(game.back ? (s === me ? 'You’re in the middle! Roll to move any marble back' : `${nameOf(s)} rolls to move a marble back`)
+    say(game.back ? (s === me ? 'You’re in the middle! Roll to move a marble back' : `${nameOf(s)} rolls to move a marble back`)
       : game.again ? (s === me ? 'You rolled a 6. Go again' : `${nameOf(s)} goes again`)
       : s === me ? 'Your turn' : `${nameOf(s)}’s turn`);
   } else if (ev.t === 'roll') {
@@ -508,13 +507,13 @@ async function show(ev) {
     if (ev.kind === 'roll') { await askRoll(); if (now === epoch) reply('roll', true); return; }
     const moves = movesFor(me, ev.n);
     let mv;
-    if (moves.length === 1 && prefs.auto && !game.back) { await wait(350); mv = moves[0]; }
-    else { say(game.back ? `Pick any marble to move back ${ev.n}` : `You rolled a ${ev.n}. Pick a marble`); mv = await askMove(moves); }
+    if (moves.length === 1 && prefs.auto) { await wait(350); mv = moves[0]; }
+    else { say(game.back ? `Pick a marble to move back ${ev.n}` : `You rolled a ${ev.n}. Pick a marble`); mv = await askMove(moves); }
     if (now === epoch) reply('move', mv && { seat: mv.seat, marble: mv.marble, to: mv.to });
   } else if (ev.t === 'none') {
     const mine = ev.seat === me, base = game.pos[ev.seat];
     const stuck = !game.back && base.includes(BASE) && base.every(p => p === BASE || isHome(p));
-    say(`${nameOf(ev.seat)} rolled a ${ev.n}. ${ev.skip ? `${does(ev.seat, 'leave')} the marbles alone` : mine && stuck ? 'You need a 1 or 6 to come out' : 'No move'}`);
+    say(`${nameOf(ev.seat)} rolled a ${ev.n}. ${mine && stuck ? 'You need a 1 or 6 to come out' : 'No move'}`);
     await wait(mine ? 1100 : 700);
   } else if (ev.t === 'move') {
     const { mv } = ev, text = describe(mv);
@@ -542,7 +541,7 @@ function answer(seat, kind, value) {
   if (!w || w.seat !== seat || w.kind !== kind) return;
   if (kind === 'move') {
     value = value ? w.moves.find(m => m.seat === value.seat && m.marble === value.marble && m.to === value.to) : null;
-    if (!value && !game.back) return; // not a legal move
+    if (!value) return; // not a legal move
   }
   waiting = null; $('nudge').hidden = true; w.done(value);
 }
@@ -576,7 +575,7 @@ async function run() {
       if (isComputer(seat)) { await wait(350); mv = chooseMove(game, moves, match.level); }
       else mv = await decide(seat, 'move', n);
     }
-    if (mv) await announce({ t: 'move', mv }); else await announce({ t: 'none', seat, n, skip: moves.length > 0 });
+    if (mv) await announce({ t: 'move', mv }); else await announce({ t: 'none', seat, n });
     // Taking the centre earns the backward roll first, then any extra turn from a 6.
     if (mv?.kind === 'center') game.back = { six: n === 6 };
     else {
