@@ -1,14 +1,14 @@
 // Wahoo rules and computer players. No drawing here, so it can run anywhere.
 //
-// The track is 56 holes around a cross, numbered clockwise from the hole at the
-// tip of seat 0's arm. A marble's position is counted from its own start hole:
-//   -1 base · 0 start · 1..54 track (54 is the tip of its own arm)
-//   55..58 home row · CENTER the hole in the middle
-export const BASE = -1, LAST = 54, GOAL = 58, CENTER = 99;
-export const CORNERS = [5, 19, 33, 47]; // inner corners, next to the centre
+// The track is 64 holes around a cross, numbered clockwise from the hole at the
+// tip of seat 0's arm. Each long edge is 6 spaces, so a 6 runs corner to corner. A marble's position is counted from its own start hole:
+//   -1 base · 0 start · 1..62 track (62 is the tip of its own arm)
+//   63..66 home row · CENTER the hole in the middle
+export const BASE = -1, LAST = 62, GOAL = 66, CENTER = 99;
+export const CORNERS = [6, 22, 38, 54]; // inner corners: the ways in and out of the centre
 export const onTrack = p => p >= 0 && p <= LAST;
 export const isHome = p => p > LAST && p <= GOAL;
-export const trackHole = (seat, p) => (seat * 14 + 2 + p) % 56;
+export const trackHole = (seat, p) => (seat * 16 + 2 + p) % 64;
 
 export function newGame(seats, first = seats[0]) {
   return { seats, turn: first, winner: null,
@@ -54,10 +54,26 @@ export function legalMoves(g, seat, roll) {
   return out;
 }
 
+// Reaching the centre earns a roll that may push any marble on the track backwards,
+// whoever owns it. It can't pass or land on its owner's other marbles, or go back
+// past its owner's start hole. Marbles in base, home rows and the centre stay put.
+export function backMoves(g, by, roll) {
+  const out = [];
+  for (const seat of g.seats) g.pos[seat].forEach((from, marble) => {
+    if (!onTrack(from) || from - roll < 0) return;
+    const path = Array.from({ length: roll }, (_, i) => from - i - 1), to = from - roll;
+    if (path.some(p => ownAt(g, seat, p))) return;
+    out.push({ seat, marble, by, from, to, path, kind: 'back', bump: rivalAt(g, seat, to) });
+  });
+  return out;
+}
+
 export function applyMove(g, mv) {
   if (mv.bump) {
+    const by = mv.by ?? mv.seat;
     g.pos[mv.bump.seat][mv.bump.marble] = BASE;
-    g.stats[mv.seat].bumps++; g.stats[mv.bump.seat].bumped++;
+    if (by !== mv.bump.seat) g.stats[by].bumps++;
+    g.stats[mv.bump.seat].bumped++;
   }
   g.pos[mv.seat][mv.marble] = mv.to;
   if (g.pos[mv.seat].every(isHome)) g.winner = mv.seat;
@@ -66,7 +82,7 @@ export function applyMove(g, mv) {
 export const nextSeat = g => g.seats[(g.seats.indexOf(g.turn) + 1) % g.seats.length];
 
 /* ---------- computer players ---------- */
-const worth = p => p === BASE ? 0 : p === CENTER ? 46 : isHome(p) ? 85 + 3 * (p - LAST) : 12 + p;
+const worth = p => p === BASE ? 0 : p === CENTER ? 44 : isHome(p) ? 85 + 3 * (p - LAST) : 12 + p;
 
 // Chance (roughly) that a rival sends the marble at p back before our next turn.
 function danger(g, seat, p) {
@@ -81,7 +97,7 @@ function danger(g, seat, p) {
     if (g.pos[s].includes(BASE) && hole === trackHole(s, 0)) ways += 2;
     if (g.pos[s].includes(CENTER) && CORNERS.includes(p)) ways++;
     for (const q of g.pos[s]) if (onTrack(q)) {
-      const d = (hole - trackHole(s, q) + 56) % 56;
+      const d = (hole - trackHole(s, q) + 64) % 64;
       if (d >= 1 && d <= 6 && q + d <= LAST) ways++;
     }
   }
@@ -103,13 +119,19 @@ function score(g, seat, careful) {
 }
 
 // level: 0 easy (often picks at random), 1 fair (pushes ahead), 2 sharp (weighs risk)
+// Backward moves are optional, so null (leave everything alone) can win those.
 export function chooseMove(g, moves, level, random = Math.random) {
-  if (level === 0 && random() < 0.6) return moves[Math.floor(random() * moves.length)];
-  let best = null, top = -Infinity;
+  if (!moves.length) return null;
+  const by = moves[0].by ?? moves[0].seat, optional = moves[0].kind === 'back';
+  if (level === 0 && random() < 0.6) {
+    const some = optional ? moves.filter(m => m.seat !== by) : moves;
+    return some[Math.floor(random() * some.length)] ?? null;
+  }
+  let best = null, top = optional ? score(g, by, level === 2) : -Infinity;
   for (const mv of moves) {
     const t = { ...g, pos: g.pos.map(r => r.slice()), stats: g.stats.map(s => ({ ...s })) };
     applyMove(t, mv);
-    const v = (t.winner === mv.seat ? 1e6 : 0) + score(t, mv.seat, level === 2) + random() * 0.01;
+    const v = (t.winner === by ? 1e6 : 0) + score(t, by, level === 2) + random() * 0.01;
     if (v > top) { top = v; best = mv; }
   }
   return best;
