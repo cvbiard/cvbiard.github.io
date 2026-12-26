@@ -31,20 +31,34 @@ function link(conn, on) {
   return me;
 }
 
+// The free service sometimes refuses a connection for no lasting reason, so try a
+// few times before giving up. Other errors (like a wrong code) are final.
+const TRIES = 5, PAUSE = 1500;
+const HICCUPS = ['network', 'server-error', 'socket-error', 'socket-closed'];
+const pause = () => new Promise(r => setTimeout(r, PAUSE));
+async function library() {
+  for (let n = 1; ; n++) try { return await load(); } catch (e) { if (n === TRIES) throw e; await pause(); }
+}
+
 // on: ready(), message(link, msg), lost(link), failed(kind)
 export async function openRoom(code, on) {
-  const Peer = await load();
-  let peer, shut = false, ready = false;
+  const Peer = await library();
+  let peer, shut = false, ready = false, tries = 0;
   const start = () => {
-    peer = new Peer(PREFIX + code);
-    peer.on('open', () => { if (!shut && !ready) { ready = true; on.ready(); } });
-    peer.on('connection', c => { const l = link(c, on); if (shut) l.close(); });
-    peer.on('disconnected', () => setTimeout(() => { if (!shut && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000));
-    peer.on('error', e => {
-      if (shut) return;
+    if (shut) return;
+    const p = peer = new Peer(PREFIX + code);
+    let done = false;
+    const again = ms => { done = true; p.destroy(); setTimeout(start, ms); };
+    p.on('open', () => { if (!shut && !ready) { ready = true; on.ready(); } });
+    p.on('connection', c => { const l = link(c, on); if (shut) l.close(); });
+    p.on('disconnected', () => setTimeout(() => { if (!shut && ready && !p.destroyed && p.disconnected) p.reconnect(); }, 2000));
+    p.on('error', e => {
+      if (shut || done) return;
       // After a refresh the old room can linger for a few seconds, so keep trying.
-      if (e.type === 'unavailable-id') { peer.destroy(); setTimeout(() => { if (!shut) start(); }, 2500); }
-      else if (!ready) on.failed(e.type);
+      if (e.type === 'unavailable-id') again(2500);
+      else if (ready) return;
+      else if (HICCUPS.includes(e.type) && ++tries < TRIES) again(PAUSE);
+      else { done = true; on.failed(e.type); }
     });
   };
   start();
@@ -55,20 +69,29 @@ export async function openRoom(code, on) {
 
 // on: open(link), message(link, msg), lost(), failed(kind)
 export async function joinRoom(code, on) {
-  const Peer = await load();
-  let shut = false, opened = false;
-  const peer = new Peer();
+  const Peer = await library();
+  let peer, limit, shut = false, opened = false, tries = 0;
+  const stop = () => { shut = true; clearTimeout(limit); const p = peer; setTimeout(() => p.destroy(), 300); };
   const fail = kind => { if (shut) return; stop(); on.failed(kind); };
-  const stop = () => { shut = true; clearTimeout(limit); setTimeout(() => peer.destroy(), 300); };
-  const limit = setTimeout(() => fail('timeout'), 15000);
-  peer.on('open', () => {
+  const start = () => {
     if (shut) return;
-    const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-    const l = link(conn, { message: (_, m) => { if (!shut) on.message(l, m); },
-      lost: () => { if (shut) return; if (!opened) return fail('timeout'); stop(); on.lost(); } });
-    conn.on('open', () => { opened = true; clearTimeout(limit); if (!shut) on.open(l); });
-  });
-  peer.on('error', e => { if (!opened) fail(e.type); });
+    const p = peer = new Peer();
+    let done = false;
+    clearTimeout(limit); limit = setTimeout(() => fail('timeout'), 15000);
+    p.on('open', () => {
+      if (shut || done) return;
+      const conn = p.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      const l = link(conn, { message: (_, m) => { if (!shut) on.message(l, m); },
+        lost: () => { if (shut || done) return; if (!opened) return fail('timeout'); stop(); on.lost(); } });
+      conn.on('open', () => { opened = true; clearTimeout(limit); if (!shut) on.open(l); });
+    });
+    p.on('error', e => {
+      if (opened || shut || done) return;
+      if (HICCUPS.includes(e.type) && ++tries < TRIES) { done = true; p.destroy(); setTimeout(start, PAUSE); }
+      else fail(e.type);
+    });
+  };
+  start();
   addEventListener('pagehide', () => peer.destroy());
   return { close: stop };
 }
