@@ -1,14 +1,14 @@
 // Wahoo rules and computer players. No drawing here, so it can run anywhere.
 //
-// The track is 64 holes around a cross, numbered clockwise from the hole at the
-// tip of seat 0's arm. Each long edge is 6 spaces, so a 6 runs corner to corner. A marble's position is counted from its own start hole:
-//   -1 base · 0 start · 1..62 track (62 is the tip of its own arm)
-//   63..66 home row · CENTER the hole in the middle
-export const BASE = -1, LAST = 62, GOAL = 66, CENTER = 99;
-export const CORNERS = [6, 22, 38, 54]; // inner corners: the ways in and out of the centre
+// The track is 72 holes around a cross, numbered clockwise from the hole at the
+// tip of seat 0's arm. Every edge has 7 holes, corners included, so a 6 runs corner to corner. A marble's position is counted from its own start hole:
+//   -1 base · 0 start · 1..69 track (69 is the tip of its own arm)
+//   70..73 home row · CENTER the hole in the middle
+export const BASE = -1, LAST = 69, GOAL = 73, CENTER = 99;
+export const CORNERS = [6, 24, 42, 60]; // inner corners: the ways in and out of the centre
 export const onTrack = p => p >= 0 && p <= LAST;
 export const isHome = p => p > LAST && p <= GOAL;
-export const trackHole = (seat, p) => (seat * 16 + 2 + p) % 64;
+export const trackHole = (seat, p) => (seat * 18 + 3 + p) % 72;
 
 export function newGame(seats, first = seats[0]) {
   return { seats, turn: first, winner: null,
@@ -105,7 +105,7 @@ function danger(g, seat, p) {
     if (g.pos[s].includes(BASE) && hole === trackHole(s, 0)) ways += 2;
     if (g.pos[s].includes(CENTER) && CORNERS.includes(p)) ways++;
     for (const q of g.pos[s]) if (onTrack(q)) {
-      const d = (hole - trackHole(s, q) + 64) % 64;
+      const d = (hole - trackHole(s, q) + 72) % 72;
       if (d >= 1 && d <= 6 && q + d <= LAST) ways++;
     }
   }

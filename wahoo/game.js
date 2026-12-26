@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=3';
-import { openRoom, joinRoom, random } from './net.js?v=3';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=4';
+import { openRoom, joinRoom, random } from './net.js?v=4';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
 const STRIPES = ['#ffd9c8', '#a9dcff', '#a4521a', '#c9f0a0'];
 const NAMES = ['Walt', 'Opal', 'Dewey', 'Mabel']; // computer players, by seat
-const HALF = 9.4, HOLE = 0.36, BALL = 0.39, REST = 0.17, DIE = 0.62, TABLE = -0.75;
+const HALF = 10.4, HOLE = 0.36, BALL = 0.39, REST = 0.17, DIE = 0.62, TABLE = -0.75;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- saved choices and game ---------- */
@@ -29,16 +29,16 @@ const hue = seat => (match.color + seat) % 4;
 const spin = ([x, z], k) => { for (; k > 0; k--) [x, z] = [-z, x]; return [x, z]; };
 const TRACK = [];
 for (let k = 0; k < 4; k++) {
-  const run = [[0, 8], [-1, 8]];
-  for (let z = 8; z >= 2; z--) run.push([-2, z]);
-  for (let x = -3; x >= -8; x--) run.push([x, 2]);
-  run.push([-8, 1]);
+  const run = [[0, 9], [-1, 9], [-2, 9]];
+  for (let z = 9; z >= 3; z--) run.push([-3, z]);
+  for (let x = -4; x >= -9; x--) run.push([x, 3]);
+  run.push([-9, 2], [-9, 1]);
   run.forEach(p => TRACK.push(spin(p, k)));
 }
-const BASES = [[-5.7, 4.6], [-6.8, 5.7], [-4.6, 5.7], [-5.7, 6.8]];
+const BASES = [[-6.6, 5.5], [-7.7, 6.6], [-5.5, 6.6], [-6.6, 7.7]];
 function spot(seat, p, m) {
   const [x, z] = p === BASE ? spin(BASES[m], view(seat)) : p === CENTER ? [0, 0]
-    : p > LAST ? spin([0, 8 - (p - LAST)], view(seat)) : TRACK[(view(seat) * 16 + 2 + p) % 64];
+    : p > LAST ? spin([0, 9 - (p - LAST)], view(seat)) : TRACK[(view(seat) * 18 + 3 + p) % 72];
   return new THREE.Vector3(x, REST, z);
 }
 
@@ -60,7 +60,7 @@ const sun = new THREE.DirectionalLight('#fff0d6', 2.1);
 sun.position.set(-9, 19, -7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
-Object.assign(sun.shadow.camera, { left: -16.5, right: 16.5, top: 16.5, bottom: -16.5, near: 4, far: 45 });
+Object.assign(sun.shadow.camera, { left: -18.5, right: 18.5, top: 18.5, bottom: -18.5, near: 2, far: 50 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
 scene.add(sun);
 const sky = new THREE.HemisphereLight('#ffffff', '#c9b9a0', 0.6);
@@ -128,18 +128,18 @@ function paintBoard() {
   line(TRACK, dark, 1.14, true); line(TRACK, cream, 0.98, true);
   for (let k = 0; k < 4; k++) {
     const col = COLORS[hue(k + me)], at = p => spin(p, k);
-    line([at([0, 8]), at([0, 4])], dark, 1.14); line([at([0, 8]), at([0, 4])], col, 0.98);
-    disc(...at([-2, 8]), 0.57, dark); disc(...at([-2, 8]), 0.49, col); // start hole
+    line([at([0, 9]), at([0, 5])], dark, 1.14); line([at([0, 9]), at([0, 5])], col, 0.98);
+    disc(...at([-3, 9]), 0.57, dark); disc(...at([-3, 9]), 0.49, col); // start hole
     // base: a painted diamond, with a stripe to its start hole
-    const d = 2.15, [bx, bz] = [-5.7, 5.7];
-    line([at([-4.4, 7.25]), at([-2.75, 7.85])], dark, 0.26); line([at([-4.4, 7.25]), at([-2.75, 7.85])], col, 0.14);
+    const d = 2.15, [bx, bz] = [-6.6, 6.6];
+    line([at([-5.35, 8.2]), at([-3.75, 8.82])], dark, 0.26); line([at([-5.35, 8.2]), at([-3.75, 8.82])], col, 0.14);
     const dia = [[bx, bz - d], [bx + d, bz], [bx, bz + d], [bx - d, bz]].map(at);
     c.beginPath(); dia.forEach(p => c.lineTo(...p)); c.closePath();
     c.fillStyle = col; c.fill(); c.strokeStyle = dark; c.lineWidth = 0.09; c.stroke();
     c.beginPath(); dia.forEach(([x, z]) => { const [ox, oz] = at([bx, bz]); c.lineTo(ox + (x - ox) * 0.86, oz + (z - oz) * 0.86); });
     c.closePath(); c.strokeStyle = cream; c.lineWidth = 0.06; c.stroke();
     // star point towards the inner corner hole
-    const tri = [[0, 0], [-0.62, 0.05], [-1.42, 1.42], [-0.05, 0.62]].map(at);
+    const tri = [[0, 0], [-0.85, 0.05], [-2.4, 2.4], [-0.05, 0.85]].map(at);
     c.beginPath(); tri.forEach(p => c.lineTo(...p)); c.closePath(); c.fillStyle = col; c.fill();
     c.strokeStyle = dark; c.lineWidth = 0.06; c.stroke();
   }
@@ -148,7 +148,7 @@ function paintBoard() {
 }
 
 const holes = [...TRACK, [0, 0]];
-for (let k = 0; k < 4; k++) { BASES.forEach(b => holes.push(spin(b, k))); for (let z = 4; z <= 7; z++) holes.push(spin([0, z], k)); }
+for (let k = 0; k < 4; k++) { BASES.forEach(b => holes.push(spin(b, k))); for (let z = 5; z <= 8; z++) holes.push(spin([0, z], k)); }
 {
   const s = new THREE.Shape(), r = 0.7, H = HALF - 0.06;
   s.moveTo(-H + r, -H); s.lineTo(H - r, -H); s.quadraticCurveTo(H, -H, H, -H + r); s.lineTo(H, H - r); s.quadraticCurveTo(H, H, H - r, H);
@@ -162,7 +162,7 @@ for (let k = 0; k < 4; k++) { BASES.forEach(b => holes.push(spin(b, k))); for (l
   // a plain slab casts the board's shadow, which is far cheaper than all those holes
   const slab = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2 + 0.12, 0.66, HALF * 2 + 0.12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   slab.position.y = -0.43; slab.castShadow = true;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshLambertMaterial({ color: '#5a3216' }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshLambertMaterial({ color: '#5a3216' }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.3; 
   scene.add(board, floor, slab);
 }
@@ -485,7 +485,7 @@ let waiting = null; // the host is waiting for { seat, kind, moves, done }
 let queue = [], pumping = false, epoch = 0; // events a guest hasn't shown yet
 
 const clone = o => JSON.parse(JSON.stringify(o));
-const save = () => store.set('game2', game.winner === null ? { game, match, room: online ? { code: online.code, people: online.people.map(({ token, name, seat }) => ({ token, name, seat })) } : null } : null);
+const save = () => store.set('game3', game.winner === null ? { game, match, room: online ? { code: online.code, people: online.people.map(({ token, name, seat }) => ({ token, name, seat })) } : null } : null);
 const announce = ev => { if (online) for (const p of online.people) p.link?.send(ev); return show(ev); };
 const movesFor = (seat, n) => game.back ? backMoves(game, seat, n) : legalMoves(game, seat, n);
 
@@ -821,7 +821,7 @@ function openNew() {
   $('d-new').returnValue = '';
   $('d-new').showModal(); $('start').focus();
 }
-let playing = false, savedGame = store.get('game2');
+let playing = false, savedGame = store.get('game3');
 if (!Array.isArray(savedGame?.game?.pos) || !savedGame.match) savedGame = null;
 $('d-new').addEventListener('close', () => {
   const how = $('d-new').returnValue;

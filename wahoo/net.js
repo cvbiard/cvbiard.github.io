@@ -2,7 +2,7 @@
 // introduces the players; after that messages go straight between browsers.
 const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const HASH = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
-const PREFIX = 'clarkbiard-wahoo-';
+const PREFIX = 'clarkbiard-wahoo-72-';
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export const random = n => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
