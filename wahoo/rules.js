@@ -126,10 +126,54 @@ function score(g, seat, careful) {
   return v;
 }
 
-// level: 0 easy (often picks at random), 1 fair (pushes ahead), 2 sharp (weighs risk)
-export function chooseMove(g, moves, level, random = Math.random) {
+// Sharp players imagine each option, then play the next round out many times
+// with made-up dice and see which option leaves them best off on average. They never
+// know what will really be rolled: the real die is rolled the same way for everyone.
+const copy = g => ({ ...g, pos: g.pos.map(r => r.slice()), stats: g.stats.map(s => ({ ...s })) });
+const total = (g, s) => g.pos[s].reduce((a, p) => a + worth(p), 0);
+function quick(g, moves, by) { // a fast, sensible move for everyone in the imagined turns
+  let best = moves[0], top = -Infinity;
+  for (const m of moves) {
+    let v = (worth(m.to) - worth(m.from)) * (m.seat === by ? 1 : -0.4);
+    if (m.bump) v += worth(g.pos[m.bump.seat][m.bump.marble]) * (m.bump.seat === by ? -1 : 0.4);
+    if (v > top) { top = v; best = m; }
+  }
+  return best;
+}
+function imagine(g, by, mv, roll, dice) {
+  let seat = by, back = mv.kind === 'center' ? { six: roll === 6 } : null;
+  const wasSix = mv.kind === 'back' ? g.back?.six : roll === 6;
+  const next = () => { seat = g.seats[(g.seats.indexOf(seat) + 1) % g.seats.length]; };
+  applyMove(g, mv);
+  if (!back && !wasSix) next();
+  for (const n of dice) {
+    if (g.winner !== null) break;
+    const moves = back ? backMoves(g, seat, n) : legalMoves(g, seat, n), m = moves.length ? quick(g, moves, seat) : null;
+    if (m) applyMove(g, m);
+    if (m?.kind === 'center') { back = { six: n === 6 }; continue; }
+    const again = back ? back.six : n === 6;
+    back = null; if (!again) next();
+  }
+  if (g.winner !== null) return g.winner === by ? 500 : -500;
+  return score(g, by, true);
+}
+export const PLAN = { futures: 60, rolls: 1 }; // rolls: how far ahead, per player. Longer guesses proved less reliable.
+function plan(g, moves, by, roll, random) {
+  const sums = moves.map(() => 0);
+  for (let i = 0; i < PLAN.futures; i++) {
+    const dice = Array.from({ length: PLAN.rolls * g.seats.length }, () => 1 + Math.floor(random() * 6)); // same luck for every option
+    moves.forEach((m, k) => { sums[k] += imagine(copy(g), by, m, roll, dice); });
+  }
+  return moves[sums.indexOf(Math.max(...sums))];
+}
+
+// Difficulty only changes how well a move is chosen, never the dice.
+// level: 0 easy (often picks at random), 1 fair (pushes ahead), 2 sharp (plans ahead)
+export function chooseMove(g, moves, level, roll, random = Math.random) {
   if (!moves.length) return null;
   const by = moves[0].by ?? moves[0].seat;
+  if (moves.length === 1) return moves[0];
+  if (level === 2) return plan(g, moves, by, roll, random);
   if (level === 0 && random() < 0.6) {
     const rivals = moves.filter(m => m.seat !== by), some = rivals.length ? rivals : moves;
     return some[Math.floor(random() * some.length)];
@@ -138,7 +182,7 @@ export function chooseMove(g, moves, level, random = Math.random) {
   for (const mv of moves) {
     const t = { ...g, pos: g.pos.map(r => r.slice()), stats: g.stats.map(s => ({ ...s })) };
     applyMove(t, mv);
-    const v = (t.winner === by ? 1e6 : 0) + score(t, by, level === 2) + random() * 0.01;
+    const v = (t.winner === by ? 1e6 : 0) + score(t, by, false) + random() * 0.01;
     if (v > top) { top = v; best = mv; }
   }
   return best;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=5';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=6';
 import { openRoom, joinRoom, random } from './net.js?v=5';
 
 const $ = id => document.getElementById(id);
@@ -546,7 +546,7 @@ function answer(seat, kind, value) {
   waiting = null; $('nudge').hidden = true; w.done(value);
 }
 const reply = (kind, value) => online?.role === 'guest' ? online.link?.send({ t: 'reply', kind, value }) : answer(me, kind, value);
-const cover = () => { const w = waiting; if (w) answer(w.seat, w.kind, w.kind === 'move' ? chooseMove(game, w.moves, match.level) : true); };
+const cover = () => { const w = waiting; if (w) answer(w.seat, w.kind, w.kind === 'move' ? chooseMove(game, w.moves, match.level, w.n) : true); };
 // If a friend drops out, a computer covers for them after a few seconds. If they
 // are just slow, the host gets a button to move for them.
 function watchSeat() {
@@ -558,6 +558,9 @@ function watchSeat() {
 }
 $('nudge').onclick = cover;
 
+// The one die in the game: the same fair roll for every player at every difficulty.
+const rollDie = () => 1 + Math.floor(Math.random() * 6);
+
 async function run() {
   // Starting another game drops every pending tween and prompt, so an old loop simply never wakes.
   while (game.winner === null) {
@@ -566,13 +569,13 @@ async function run() {
     match.away = online ? online.people.filter(p => !p.link && p.seat !== me).map(p => p.seat) : [];
     announce({ t: 'turn', game: clone(game), match: clone(match), speed: prefs.speed });
     if (isComputer(seat)) await wait(350); else await decide(seat, 'roll');
-    const n = 1 + Math.floor(Math.random() * 6);
+    const n = rollDie();
     game.stats[seat].rolls++;
     await announce({ t: 'roll', seat, n });
     const moves = movesFor(seat, n);
     let mv = null;
     if (moves.length) {
-      if (isComputer(seat)) { await wait(350); mv = chooseMove(game, moves, match.level); }
+      if (isComputer(seat)) { await wait(350); mv = chooseMove(game, moves, match.level, n); }
       else mv = await decide(seat, 'move', n);
     }
     if (mv) await announce({ t: 'move', mv }); else await announce({ t: 'none', seat, n });
