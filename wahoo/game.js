@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale } from './rules.js?v=8';
-import { openRoom, joinRoom, random } from './net.js?v=7';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, price, upgrade, canReroll, rerollCost, chooseReroll } from './rules.js?v=9';
+import { openRoom, joinRoom, random } from './net.js?v=8';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -471,18 +471,21 @@ function clearPick() { pick = null; $('stay').hidden = true; tags = []; $('tags'
 function clearPrompts() { rollNow = null; $('roll').hidden = true; $('shop').hidden = true; offerSale(false); clearPick(); }
 
 /* ---------- Party Mode shop ---------- */
-function askShop({ offers }) {
+function askShop(shop) {
+  const { offers, rerolls } = shop;
   const cash = game.money[me];
   $('wallet').textContent = `You have $${cash}`;
   return new Promise(done => {
     const pickOne = id => { $('shop').hidden = true; document.activeElement?.blur?.(); done(id); };
     $('offers').replaceChildren(...offers.map(id => {
-      const { name, price, color } = MODS[id], now = income(game, me), short = price - cash;
-      const b = make('button', { disabled: short > 0, onclick: () => pickOne(id) }, make('b', { textContent: name }), make('span', { textContent: id === 'money' ? MODS.money.text.replace('$2', `$${now + 1}`).replace('$1', `$${now}`) : MODS[id].text }),
-        make('em', { textContent: short > 0 ? `$${price}. You need $${short} more` : `Buy for $${price}` }));
+      const { name, text, price: full, color } = MODS[id], cost = price(game, me, id), short = cost - cash;
+      const b = make('button', { disabled: short > 0, onclick: () => pickOne(id) }, make('b', { textContent: name }), make('span', { textContent: text }),
+        make('em', { textContent: short > 0 ? `$${cost}. You need $${short} more` : `Buy for $${cost}` }, ...(cost < full && short <= 0 ? [make('s', { textContent: `$${full}` })] : [])));
       b.style.setProperty('--c', color); return b;
     }));
     $('leave-shop').onclick = () => pickOne(null);
+    $('reroll').textContent = `Reroll for $${rerollCost(rerolls)}`; $('reroll').disabled = !canReroll(game, me, shop);
+    $('reroll').onclick = () => { $('reroll').disabled = true; reply('reroll', true); }; // the shop is then asked again with new offers
     $('shop').hidden = false;
     if (!dialogOpen()) $('shop').focus({ preventScroll: true }); // not a button, so Space can't buy by accident
   });
@@ -494,7 +497,7 @@ $('sell').onclick = () => {
   if (!$('sellbox').hidden) return closeSale();
   $('purse').textContent = `You have $${game.money[me]}`;
   $('owned').replaceChildren(...game.mods[me].flatMap((ids, marble) => !ids.length ? [] : [make('h3', { textContent: `Marble: ${place(game.pos[me][marble]).toLowerCase()}` }), ...ids.map(id => {
-    const b = make('button', { onclick: () => { offerSale(false); reply('sell', { marble, id }); } }, make('span', { textContent: MODS[id].name }), make('span', { textContent: `Sell for $${resale(id)}` }));
+    const b = make('button', { onclick: () => { offerSale(false); reply('sell', { marble, id }); } }, make('span', { textContent: MODS[id].name }), make('span', { textContent: `Sell for $${resale(game, me, marble, id)}` }));
     b.style.setProperty('--c', MODS[id].color);
     b.onpointerenter = b.onfocus = () => mark([{ seat: me, to: game.pos[me][marble], marble }]);
     b.onpointerleave = b.onblur = () => mark(chosenMoves());
@@ -625,12 +628,17 @@ async function show(ev) {
   } else if (ev.t === 'shop') {
     say(`${nameOf(ev.seat)} looks around the shop`); await wait(800);
   } else if (ev.t === 'sell') {
+    say(`${does(ev.seat, 'sell')} ${MODS[ev.id].name} for $${resale(game, ev.seat, ev.marble, ev.id)}`);
     sell(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers();
-    say(`${does(ev.seat, 'sell')} ${MODS[ev.id].name} for $${resale(ev.id)}`);
+    if (ev.seat !== me) await wait(1000);
+  } else if (ev.t === 'reroll') {
+    game.money[ev.seat] -= ev.cost; sfx.knock(1); showPlayers();
+    say(`${does(ev.seat, 'pay')} $${ev.cost} to reroll the shop`);
     if (ev.seat !== me) await wait(1000);
   } else if (ev.t === 'buy') {
+    const cost = ev.id && price(game, ev.seat, ev.id);
     if (ev.id) { buy(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers(); }
-    say(ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${MODS[ev.id].price}` : `${does(ev.seat, 'leave')} the shop without buying`);
+    say(ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${cost}` : `${does(ev.seat, 'leave')} the shop without buying`);
     await wait(ev.seat === me ? 700 : 1300);
   } else if (ev.t === 'end') {
     if (online?.role === 'guest') { game = ev.game; placeBalls(); }
@@ -652,7 +660,7 @@ function answer(seat, kind, value) {
   if (!w || w.selling || w.seat !== seat || w.kind !== kind) return;
   if (kind === 'shop') {
     value = value?.id ?? null;
-    if (value !== null && !(w.shop.offers.includes(value) && MODS[value].price <= game.money[seat])) return;
+    if (value !== null && !(w.shop.offers.includes(value) && price(game, seat, value) <= game.money[seat])) return;
   }
   if (kind === 'move' && !(value === null && !w.moves.length)) {
     value = value ? w.moves.find(m => m.seat === value.seat && m.marble === value.marble && m.to === value.to) : null;
@@ -660,17 +668,30 @@ function answer(seat, kind, value) {
   }
   waiting = null; $('nudge').hidden = true; w.done(value);
 }
-// Selling can happen whenever the game is waiting for that player. Then it asks again.
+// Selling can happen whenever the game is waiting for that player, and rerolling whenever
+// they're in the shop. Then the game asks again.
 async function sellFor(seat, value) {
   const w = waiting, marble = value?.marble, id = value?.id;
   if (!w || w.selling || w.seat !== seat || !game.party || !game.mods[seat][marble]?.includes(id)) return;
+  await interrupt(w, { t: 'sell', seat, marble, id });
+}
+async function rerollFor(seat) {
+  const w = waiting;
+  if (!w || w.selling || w.seat !== seat || w.kind !== 'shop' || !canReroll(game, seat, w.shop)) return;
+  const cost = rerollCost(w.shop.rerolls);
+  w.shop = restock(seat, w.shop);
+  await interrupt(w, { t: 'reroll', seat, cost });
+}
+const restock = (seat, { marble, offers, rerolls }) => ({ marble, offers: stockShop(game, seat, marble, Math.random, offers), rerolls: rerolls + 1 });
+async function interrupt(w, ev) {
+  const { seat } = w;
   w.selling = true;
-  const shown = announce({ t: 'sell', seat, marble, id });
+  const shown = announce(ev);
   if (w.kind === 'move') w.moves = movesFor(seat, w.n);
   await shown; w.selling = false;
   if (waiting === w) announce({ t: 'ask', seat, kind: w.kind, n: w.n, ...w.shop });
 }
-const take = (seat, kind, value) => kind === 'sell' ? sellFor(seat, value) : answer(seat, kind, value);
+const take = (seat, kind, value) => kind === 'sell' ? sellFor(seat, value) : kind === 'reroll' ? rerollFor(seat) : answer(seat, kind, value);
 const reply = (kind, value) => online?.role === 'guest' ? online.link?.send({ t: 'reply', kind, value }) : take(me, kind, value);
 const cover = async () => {
   const w = waiting; if (!w) return;
@@ -699,10 +720,16 @@ async function computerSales(seat, n) {
   while (game.party && !game.back && (s = chooseSale(game, seat, match.level, n))) await announce({ t: 'sell', seat, ...s });
 }
 async function visitShop(seat, marble) {
-  const offers = stockShop(game, seat, marble); let id;
-  if (!offers.length) return; // it has every modifier already
-  if (isComputer(seat)) { await announce({ t: 'shop', seat }); id = chooseBuy(game, seat, offers, match.level); }
-  else id = await decide(seat, 'shop', 0, { marble, offers });
+  let shop = { marble, offers: stockShop(game, seat, marble), rerolls: 0 }, id;
+  if (!shop.offers.length) return; // it has every modifier already
+  if (isComputer(seat)) {
+    await announce({ t: 'shop', seat });
+    while (chooseReroll(game, seat, shop, match.level)) {
+      const cost = rerollCost(shop.rerolls);
+      shop = restock(seat, shop); await announce({ t: 'reroll', seat, cost });
+    }
+    id = chooseBuy(game, seat, shop.offers, match.level);
+  } else id = await decide(seat, 'shop', 0, shop);
   await announce({ t: 'buy', seat, marble, id });
 }
 
@@ -979,6 +1006,7 @@ function openNew() {
 let devRoll = 0; // 0 = random. Lasts until the page is closed.
 let playing = false, savedGame = store.get('game3');
 if (!Array.isArray(savedGame?.game?.pos) || !savedGame.match) savedGame = null;
+else upgrade(savedGame.game);
 $('d-new').addEventListener('close', () => {
   const how = $('d-new').returnValue;
   if (how === 'started') return;

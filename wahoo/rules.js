@@ -12,42 +12,62 @@ export const isHome = p => p > LAST && p <= GOAL;
 export const trackHole = (seat, p) => (seat * 18 + 3 + p) % 72;
 
 /* ---------- Party Mode ----------
-   Players earn money each turn. Landing in the centre opens a shop with two random
+   Players earn money each turn for their marbles still in base. Landing in the centre opens a shop with two random
    modifiers, which stay on that marble for the rest of the game. */
-export const START_MONEY = 5, TURN_MONEY = 1, SHOP_SIZE = 2;
+export const START_MONEY = 0, BASE_MONEY = 1, SHOP_SIZE = 2;
+export const REROLL = 5, REROLL_STEP = 1; // the first reroll's price, and how much each one adds until you leave the shop
 export const MODS = {
   double: { name: 'Double Time', price: 15, color: '#e0559a', text: 'This marble moves twice as many spaces forward. Moving backward is the normal amount.' },
-  money: { name: 'Money Maker', price: 8, color: '#3fae5a', text: 'You gain $2 instead of $1 each turn.' },
+  discount: { name: 'Discount', price: 8, color: '#3fae5a', text: 'Modifiers in the shop cost you 25% less, rounded down.' },
   both: { name: 'Two-Way', price: 10, color: '#35b5c9', text: 'Your rolls can move this marble forward or backward, but not back past your start hole.' },
   out: { name: 'Easy Out', price: 6, color: '#f28a2e', text: 'This marble can come out of base on any roll.' },
   iron: { name: 'Ironclad', price: 12, color: '#8d96a3', text: 'This marble can’t be bumped, but it moves 2 less than you roll. A 1 moves it backward.' },
-  snow: { name: 'Snowball', price: 15, color: '#8a5cd6', text: 'This marble moves 1 more space each time you move it. Moving another of your marbles resets it.' },
+  snow: { name: 'Snowball', price: 15, color: '#8a5cd6', text: 'This marble moves 1 more space each time you move it. Moving another of your marbles resets it, and so does being sent to base.' },
   jump: { name: 'Leapfrog', price: 7, color: '#f5d327', text: 'This marble can jump over your other marbles.' },
   flex: { name: 'Free Stride', price: 18, color: '#d62b2b', text: 'This marble can move the number you roll or any smaller number, even zero.' },
 };
-const CHEAPEST = Math.min(...Object.values(MODS).map(m => m.price));
 export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].includes(mod);
-export const income = (g, seat) => TURN_MONEY + g.mods[seat].filter(m => m.includes('money')).length;
-export function stockShop(g, seat, marble, random = Math.random) {
-  const left = Object.keys(MODS).filter(id => !has(g, seat, marble, id)), offers = [];
-  while (left.length && offers.length < SHOP_SIZE) offers.push(...left.splice(Math.floor(random() * left.length), 1));
+export const income = (g, seat) => BASE_MONEY * g.pos[seat].filter(p => p === BASE).length;
+// What a modifier costs this player. Each Discount they own takes another 25% off.
+export const price = (g, seat, id) => Math.floor(MODS[id].price * 0.75 ** g.mods[seat].filter(m => m.includes('discount')).length);
+const missing = (g, seat, marble) => Object.keys(MODS).filter(id => !has(g, seat, marble, id));
+// Two random modifiers this marble doesn't have. A reroll avoids repeating the old ones while it can.
+export function stockShop(g, seat, marble, random = Math.random, old = []) {
+  const left = missing(g, seat, marble), offers = [];
+  while (left.length && offers.length < SHOP_SIZE) {
+    const fresh = left.filter(id => !old.includes(id)), from = fresh.length ? fresh : left;
+    const id = from[Math.floor(random() * from.length)];
+    left.splice(left.indexOf(id), 1); offers.push(id);
+  }
   return offers;
 }
-export function buy(g, seat, marble, id) { g.money[seat] -= MODS[id].price; g.mods[seat][marble].push(id); }
-// Modifiers can be sold for half their price at any point in your turn.
-export const resale = id => Math.floor(MODS[id].price / 2);
+export const rerollCost = rerolls => REROLL + REROLL_STEP * rerolls;
+export const canReroll = (g, seat, { marble, offers, rerolls }) => g.money[seat] >= rerollCost(rerolls) && missing(g, seat, marble).some(id => !offers.includes(id));
+export function buy(g, seat, marble, id) {
+  const cost = price(g, seat, id);
+  g.money[seat] -= cost; g.cost[seat][marble][id] = cost; g.mods[seat][marble].push(id);
+}
+// Modifiers can be sold for half of what you paid at any point in your turn.
+export const resale = (g, seat, marble, id) => Math.floor(g.cost[seat][marble][id] / 2);
 export function sell(g, seat, marble, id) {
-  g.money[seat] += resale(id);
+  g.money[seat] += resale(g, seat, marble, id); delete g.cost[seat][marble][id];
   g.mods[seat][marble] = g.mods[seat][marble].filter(m => m !== id);
   if (id === 'snow') g.streak[seat][marble] = 0;
 }
 // A number after Snowball and Ironclad. Negative means backward. Double Time comes after, and only forward.
 const adjust = (g, seat, m, n) => n + (has(g, seat, m, 'snow') ? g.streak[seat][m] : 0) - (has(g, seat, m, 'iron') ? 2 : 0);
 
+// Brings a Party Mode game saved before Discount replaced Money Maker up to date.
+export function upgrade(g) {
+  if (!g.party || g.cost) return;
+  g.mods = g.mods.map(r => r.map(ids => ids.map(id => id === 'money' ? 'discount' : id)));
+  g.cost = g.mods.map(r => r.map(ids => Object.fromEntries(ids.map(id => [id, MODS[id].price]))));
+}
+
 export function newGame(seats, first = seats[0], party = false) {
   const each = f => [0, 1, 2, 3].map(f);
   return { seats, turn: first, winner: null,
-    ...(party && { party: true, money: each(() => START_MONEY), mods: each(() => each(() => [])), streak: each(() => each(() => 0)) }),
+    ...(party && { party: true, money: each(() => START_MONEY), mods: each(() => each(() => [])), cost: each(() => each(() => ({}))), streak: each(() => each(() => 0)) }),
     pos: [0, 1, 2, 3].map(() => [BASE, BASE, BASE, BASE]),
     stats: [0, 1, 2, 3].map(() => ({ rolls: 0, bumps: 0, bumped: 0 })) };
 }
@@ -136,6 +156,7 @@ export function applyMove(g, mv) {
   if (mv.bump) {
     const by = mv.by ?? mv.seat;
     g.pos[mv.bump.seat][mv.bump.marble] = BASE;
+    if (g.party) g.streak[mv.bump.seat][mv.bump.marble] = 0;
     if (by !== mv.bump.seat) g.stats[by].bumps++;
     g.stats[mv.bump.seat].bumped++;
   }
@@ -211,7 +232,7 @@ function quick(g, moves, by) { // a fast, sensible move for everyone in the imag
   return best;
 }
 // In Party Mode the centre is also a chance to shop.
-const shopPull = (g, by, mv) => g.party && mv.kind === 'center' && g.mods[by][mv.marble].length < Object.keys(MODS).length && g.money[by] >= CHEAPEST ? 12 : 0;
+const shopPull = (g, by, mv) => g.party && mv.kind === 'center' && g.mods[by][mv.marble].length < Object.keys(MODS).length && g.money[by] >= Math.min(...Object.keys(MODS).map(id => price(g, by, id))) ? 12 : 0;
 function imagine(g, by, mv, roll, dice) {
   let seat = by, back = mv.kind === 'back' ? g.back ?? {} : null;
   const step = (m, n) => {
@@ -266,12 +287,22 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [-7, -2], money: [1, 1], both: [5, 1], out: [2, 2.5], iron: [-19, -1], snow: [5, 7], jump: [2, 0.5], flex: [11, 14] };
+export const VALUE = { double: [-7, -2], discount: [1, 1], both: [5, 1], out: [2, 2.5], iron: [-19, -1], snow: [3.5, 4.5], jump: [2, 0.5], flex: [11, 14] };
+const value = (g, id) => VALUE[id][g.seats.length > 2 ? 1 : 0];
+// Sharp players pay for a reroll when the average new pair beats what's on offer by enough
+// to be worth the money (a dollar spent well wins them roughly 0.4 extra games in 100).
+export function chooseReroll(g, seat, shop, level) {
+  if (level < 2 || !canReroll(g, seat, shop)) return false;
+  const best = (ids, cash) => Math.max(0, ...ids.filter(id => price(g, seat, id) <= cash).map(id => value(g, id)));
+  const left = missing(g, seat, shop.marble), fresh = left.filter(id => !shop.offers.includes(id)), cash = g.money[seat] - rerollCost(shop.rerolls);
+  const pairs = fresh.length > 1 ? fresh.flatMap((a, i) => fresh.slice(i + 1).map(b => [a, b])) : left.filter(id => id !== fresh[0]).map(b => [fresh[0], b]);
+  return pairs.reduce((sum, p) => sum + best(p, cash), 0) / pairs.length > best(shop.offers, g.money[seat]) + 0.4 * rerollCost(shop.rerolls);
+}
 export function chooseBuy(g, seat, offers, level, random = Math.random) {
-  const can = offers.filter(id => MODS[id].price <= g.money[seat]);
+  const can = offers.filter(id => price(g, seat, id) <= g.money[seat]);
   if (!can.length) return null;
   if (level === 0) return random() < 0.25 ? null : can[Math.floor(random() * can.length)];
-  const rate = id => level === 1 ? MODS[id].price : VALUE[id][g.seats.length > 2 ? 1 : 0];
+  const rate = id => level === 1 ? MODS[id].price : value(g, id);
   const best = can.reduce((a, b) => rate(b) > rate(a) ? b : a);
   return level === 2 && rate(best) <= 0 ? null : best;
 }
@@ -302,7 +333,7 @@ export function chooseSale(g, seat, level, roll = null) {
       const wins = t => legalMoves(t, seat, roll).some(m => { const u = copy(t); applyMove(u, m); return u.winner === seat; });
       return wins(g) ? null : owned.find(o => wins(without(g, seat, o.marble, [o.id]))) ?? null;
     }
-    const spare = owned.find(o => o.id !== 'money' && o.id !== 'flex' && settled(g, seat, g.pos[seat][o.marble]));
+    const spare = owned.find(o => o.id !== 'discount' && o.id !== 'flex' && settled(g, seat, g.pos[seat][o.marble]));
     if (spare) return spare;
   }
   if (roll) return null;
