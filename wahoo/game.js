@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove } from './rules.js?v=6';
-import { openRoom, joinRoom, random } from './net.js?v=5';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, mayStay, stockShop, buy, chooseBuy } from './rules.js?v=7';
+import { openRoom, joinRoom, random } from './net.js?v=6';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -17,7 +17,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('wahoo-' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('wahoo-' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const prefs = Object.assign({ foes: 3, level: 1, color: 0, auto: true, speed: 1, sound: true }, store.get('prefs'));
+const prefs = Object.assign({ mode: 0, foes: 3, level: 1, color: 0, auto: true, speed: 1, sound: true }, store.get('prefs'));
 const savePrefs = () => store.set('prefs', prefs);
 let game = null;
 let match = { level: 1, color: 0 }; // settings of the game on the table
@@ -192,7 +192,24 @@ function placeBalls() {
     b.material = ballMats[hue(s)]; b.visible = game.seats.includes(s);
     b.position.copy(spot(s, game.pos[s][m], m));
   }));
+  dressBalls();
 }
+// Party Mode: a ring around a marble with one coloured section per modifier
+const rings = balls.map(row => row.map(() => { const g = new THREE.Group(); scene.add(g); return g; }));
+const ringMats = Object.fromEntries(Object.entries(MODS).map(([id, m]) => [id, new THREE.MeshBasicMaterial({ color: m.color })]));
+const ringGeos = Object.keys(MODS).map((_, i) => new THREE.TorusGeometry(0.5, 0.1, 10, 40, Math.PI * 2 / (i + 1)));
+function dressBalls() {
+  rings.forEach((row, s) => row.forEach((g, m) => {
+    const ids = game.party && game.seats.includes(s) ? game.mods[s][m] : [];
+    g.clear();
+    ids.forEach((id, i) => {
+      const r = new THREE.Mesh(ringGeos[ids.length - 1], ringMats[id]);
+      r.rotation.set(-Math.PI / 2, 0, Math.PI * 2 * i / ids.length); g.add(r);
+    });
+  }));
+  wake();
+}
+const followBalls = () => rings.forEach((row, s) => row.forEach((g, m) => { if (g.children.length) { g.position.copy(balls[s][m].position); g.position.y -= REST - 0.09; } }));
 
 /* ---------- die and its leather mat ---------- */
 const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, 1], [-1, 1], [1, -1]],
@@ -288,7 +305,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   tick(Math.min(250, now - last)); last = now;
   controls.update();
-  if (now < awakeUntil) { renderer.render(scene, camera); placeTags(); pace(now); } else lastDraw = 0;
+  if (now < awakeUntil) { followBalls(); renderer.render(scene, camera); placeTags(); pace(now); } else lastDraw = 0;
 }
 // Slow graphics? Trade a little sharpness for smooth motion.
 let lastDraw = 0, slow = 0, drawn = 0;
@@ -321,6 +338,7 @@ const sfx = {
   hop: () => { tap(1250 + Math.random() * 250, 0.05, 0.09, 'triangle'); tap(310, 0.06, 0.1); },
   knock: v => tap(150 + Math.random() * 60, 0.07, 0.22 * v, 'triangle', 0, 0.6),
   bump: () => { tap(1700, 0.09, 0.16, 'triangle'); tap(520, 0.45, 0.12, 'sine', 0.05, 0.3); },
+  buy: () => [1320, 1760].forEach((f, i) => tap(f, 0.3, 0.1, 'triangle', i * 0.09)),
   home: () => [523, 659, 784].forEach((f, i) => tap(f, 0.25, 0.09, 'triangle', i * 0.08)),
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tap(f, 0.35, 0.11, 'triangle', i * 0.13)),
 };
@@ -352,6 +370,7 @@ function hop(ball, to, ms, height) {
 }
 async function playMove(mv) {
   const ball = balls[mv.seat][mv.marble];
+  peek(null);
   applyMove(game, mv);
   for (const p of mv.path) {
     const to = spot(mv.seat, p, mv.marble), far = ball.position.distanceTo(to);
@@ -379,7 +398,8 @@ function showPlayers() {
   $('players').replaceChildren(...[...game.seats].sort((a, b) => view(a) - view(b)).map(s => {
     const n = game.pos[s].filter(isHome).length, away = match.away?.includes(s);
     const pips = make('span', { className: 'pips' }, ...[0, 1, 2, 3].map(i => make('u', { className: i < n ? 'in' : '' })));
-    pips.setAttribute('role', 'img'); pips.setAttribute('aria-label', `${n} of 4 home`);
+    pips.setAttribute('role', 'img'); pips.setAttribute('aria-label', `${n} of 4 home${game.party ? `, $${game.money[s]}` : ''}`);
+    if (game.party) { pips.classList.add('party'); pips.append(make('span', { className: 'cash', textContent: `$${game.money[s]}` })); }
     const li = make('li', {}, make('i'), make('b', { textContent: nameOf(s) + (away ? ' (away)' : '') }), pips);
     li.style.setProperty('--c', COLORS[hue(s)]);
     if (s === game.turn && game.winner === null) { li.className = 'on'; li.setAttribute('aria-current', 'true'); }
@@ -391,6 +411,7 @@ function describe(mv) {
   if (mv.kind === 'back') return `${does(by, 'move')} ${whose(mv.seat, by)} marble back ${mv.path.length}`
     + (mv.bump ? ` and bump${by === me ? '' : 's'} ${whose(bumped, by)} marble` : '');
   if (mv.bump) return `${does(by, 'send')} ${whose(bumped, by)} marble back to base`;
+  if (mv.kind === 'reverse') return `${does(by, 'move')} a marble back ${mv.path.length}`;
   return { center: does(by, 'take') + ' the center hole', home: does(by, 'get') + ' a marble home', out: does(by, 'bring') + ' a marble out' }[mv.kind] ?? '';
 }
 
@@ -403,11 +424,11 @@ function askRoll() {
 }
 $('roll').onclick = () => rollNow?.();
 
-const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back' };
+const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back', reverse: 'Back' };
 const word = mv => mv.bump ? 'Bump' : WORD[mv.kind];
 const key = mv => `${mv.seat}-${mv.marble}`;
 let tags = [];
-function askMove(moves) { return new Promise(done => { pick = { moves, chosen: null, done }; showTags(); }); }
+function askMove(moves) { return new Promise(done => { pick = { moves, chosen: null, done }; $('stay').hidden = !mayStay(moves); showTags(); }); }
 const chosenMoves = () => pick && pick.chosen !== null ? pick.moves.filter(m => key(m) === pick.chosen) : [];
 // One tag per marble; if that marble has several places to go, tags move to the holes.
 function showTags() {
@@ -435,8 +456,51 @@ function choose(moves) {
   const { done } = pick; clearPick(); done(moves[0]);
 }
 function unchoose() { if (pick && pick.chosen !== null) { pick.chosen = null; say('Pick a marble'); showTags(); } }
-function clearPick() { pick = null; tags = []; $('tags').replaceChildren(); mark([]); }
-function clearPrompts() { rollNow = null; $('roll').hidden = true; clearPick(); }
+$('stay').onclick = () => { if (pick) { const { done } = pick; clearPick(); done(null); } };
+function clearPick() { pick = null; $('stay').hidden = true; tags = []; $('tags').replaceChildren(); mark([]); }
+function clearPrompts() { rollNow = null; $('roll').hidden = true; $('shop').hidden = true; clearPick(); }
+
+/* ---------- Party Mode shop ---------- */
+function askShop({ offers }) {
+  const cash = game.money[me];
+  $('wallet').textContent = `You have $${cash}`;
+  return new Promise(done => {
+    const pickOne = id => { $('shop').hidden = true; document.activeElement?.blur?.(); done(id); };
+    $('offers').replaceChildren(...offers.map(id => {
+      const { name, price, text, color } = MODS[id], short = price - cash;
+      const b = make('button', { disabled: short > 0, onclick: () => pickOne(id) }, make('b', { textContent: name }), make('span', { textContent: text }),
+        make('em', { textContent: short > 0 ? `$${price}. You need $${short} more` : `Buy for $${price}` }));
+      b.style.setProperty('--c', color); return b;
+    }));
+    $('leave-shop').onclick = () => pickOne(null);
+    $('shop').hidden = false;
+    if (!dialogOpen()) $('shop').focus({ preventScroll: true }); // not a button, so Space can't buy by accident
+  });
+}
+// What a marble's modifiers do, shown while you point at it or after a tap
+let peeked = null;
+function peek(at) {
+  const id = at ? at.join() : null;
+  if (id === peeked) return;
+  peeked = id; $('peek').hidden = !at;
+  if (!at) return;
+  const [s, m] = at;
+  $('peek').replaceChildren(...game.mods[s][m].map(id => {
+    const p = make('p', {}, make('i'), make('b', { textContent: MODS[id].name + (id === 'snow' ? ` (now +${game.streak[s][m]})` : '') }), ` ${MODS[id].text}`);
+    p.style.setProperty('--c', MODS[id].color); return p;
+  }));
+  const [x, y] = screen(balls[s][m].position), w = $('peek').offsetWidth, h = $('peek').offsetHeight;
+  $('peek').style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px,${y + 24 + h > innerHeight - 8 ? Math.max(8, y - h - 24) : y + 24}px)`;
+}
+function marbleUnder(e) {
+  let best = null, near = 22;
+  if (game.party) for (const s of game.seats) game.mods[s].forEach((ids, m) => {
+    if (!ids.length) return;
+    const [x, y] = screen(balls[s][m].position), d = Math.hypot(x - e.clientX, y - e.clientY);
+    if (d < near) { near = d; best = [s, m]; }
+  });
+  return best;
+}
 
 const _v = new THREE.Vector3();
 function screen(p, lift = 0) { _v.copy(p); _v.y += lift; _v.project(camera); return [(_v.x + 1) / 2 * innerWidth, (1 - _v.y) / 2 * innerHeight]; }
@@ -463,9 +527,11 @@ canvas.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 7) return;
   const u = under(e);
   if (u?.roll) rollNow(); else if (u) choose(u.moves); else unchoose();
+  peek(u ? null : marbleUnder(e));
 });
 canvas.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return;
+  peek(e.buttons ? null : marbleUnder(e));
   const u = under(e); canvas.style.cursor = u ? 'pointer' : 'grab';
   if (u !== over && pick) mark(u?.moves ?? chosenMoves());
   over = u;
@@ -502,18 +568,20 @@ async function show(ev) {
     await throwDie(ev.n);
     say(`${nameOf(ev.seat)} rolled a ${ev.n}`);
   } else if (ev.t === 'ask') {
-    if (ev.seat !== me) { if (ev.kind === 'move') say(`${nameOf(ev.seat)} rolled a ${ev.n} and is choosing`); return; }
+    if (ev.seat !== me) { if (ev.kind === 'shop') say(`${nameOf(ev.seat)} is in the shop`); if (ev.kind === 'move') say(`${nameOf(ev.seat)} rolled a ${ev.n} and is choosing`); return; }
     const now = epoch;
     if (ev.kind === 'roll') { await askRoll(); if (now === epoch) reply('roll', true); return; }
+    if (ev.kind === 'shop') { say('Pick a modifier for this marble'); const id = await askShop(ev); if (now === epoch) reply('shop', { id }); return; }
     const moves = movesFor(me, ev.n);
     let mv;
-    if (moves.length === 1 && prefs.auto) { await wait(350); mv = moves[0]; }
+    if (moves.length === 1 && prefs.auto && !mayStay(moves)) { await wait(350); mv = moves[0]; }
     else { say(game.back ? `Pick a marble to move back ${ev.n}` : `You rolled a ${ev.n}. Pick a marble`); mv = await askMove(moves); }
     if (now === epoch) reply('move', mv && { seat: mv.seat, marble: mv.marble, to: mv.to });
   } else if (ev.t === 'none') {
     const mine = ev.seat === me, base = game.pos[ev.seat];
     const stuck = !game.back && base.includes(BASE) && base.every(p => p === BASE || isHome(p));
-    say(`${nameOf(ev.seat)} rolled a ${ev.n}. ${mine && stuck ? 'You need a 1 or 6 to come out' : 'No move'}`);
+    if (ev.stay) say(does(ev.seat, 'stay') + ' put');
+    else say(`${nameOf(ev.seat)} rolled a ${ev.n}. ${mine && stuck ? 'You need a 1 or 6 to come out' : 'No move'}`);
     await wait(mine ? 1100 : 700);
   } else if (ev.t === 'move') {
     const { mv } = ev, text = describe(mv);
@@ -521,6 +589,12 @@ async function show(ev) {
     await playMove(mv);
     if (mv.kind === 'center') shout('Wahoo!');
     await wait(mv.bump || mv.kind === 'back' ? 700 : text ? 450 : 200);
+  } else if (ev.t === 'shop') {
+    say(`${nameOf(ev.seat)} looks around the shop`); await wait(800);
+  } else if (ev.t === 'buy') {
+    if (ev.id) { buy(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers(); }
+    say(ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${MODS[ev.id].price}` : `${does(ev.seat, 'leave')} the shop without buying`);
+    await wait(ev.seat === me ? 700 : 1300);
   } else if (ev.t === 'end') {
     if (online?.role === 'guest') { game = ev.game; placeBalls(); }
     await finish();
@@ -530,23 +604,28 @@ async function show(ev) {
 // Who decides for a seat: me, a friend (maybe away), or a computer
 const friend = seat => online?.role === 'host' ? online.people.find(p => p.seat === seat && seat !== me) : null;
 const isComputer = seat => seat !== me && !friend(seat);
-function decide(seat, kind, n) {
+function decide(seat, kind, n, shop) { // shop: { marble, offers }
   return new Promise(done => {
-    waiting = { seat, kind, n, done, moves: kind === 'move' ? movesFor(seat, n) : null, since: Date.now() };
-    announce({ t: 'ask', seat, kind, n }); watchSeat();
+    waiting = { seat, kind, n, shop, done, moves: kind === 'move' ? movesFor(seat, n) : null, since: Date.now() };
+    announce({ t: 'ask', seat, kind, n, ...shop }); watchSeat();
   });
 }
 function answer(seat, kind, value) {
   const w = waiting;
   if (!w || w.seat !== seat || w.kind !== kind) return;
-  if (kind === 'move') {
+  if (kind === 'shop') {
+    value = value?.id ?? null;
+    if (value !== null && !(w.shop.offers.includes(value) && MODS[value].price <= game.money[seat])) return;
+  }
+  if (kind === 'move' && !(value === null && mayStay(w.moves))) {
     value = value ? w.moves.find(m => m.seat === value.seat && m.marble === value.marble && m.to === value.to) : null;
     if (!value) return; // not a legal move
   }
   waiting = null; $('nudge').hidden = true; w.done(value);
 }
 const reply = (kind, value) => online?.role === 'guest' ? online.link?.send({ t: 'reply', kind, value }) : answer(me, kind, value);
-const cover = () => { const w = waiting; if (w) answer(w.seat, w.kind, w.kind === 'move' ? chooseMove(game, w.moves, match.level, w.n) : true); };
+const cover = () => { const w = waiting; if (w) answer(w.seat, w.kind, w.kind === 'move' ? chooseMove(game, w.moves, match.level, w.n)
+  : w.kind === 'shop' ? { id: chooseBuy(game, w.seat, w.shop.offers, match.level) } : true); };
 // If a friend drops out, a computer covers for them after a few seconds. If they
 // are just slow, the host gets a button to move for them.
 function watchSeat() {
@@ -562,10 +641,19 @@ $('nudge').onclick = cover;
 // The Dev menu can replace your own rolls, and only when you play alone.
 const rollDie = () => 1 + Math.floor(Math.random() * 6);
 
+async function visitShop(seat, marble) {
+  const offers = stockShop(game, seat, marble); let id;
+  if (!offers.length) return; // it has every modifier already
+  if (isComputer(seat)) { await announce({ t: 'shop', seat }); id = chooseBuy(game, seat, offers, match.level); }
+  else id = await decide(seat, 'shop', 0, { marble, offers });
+  await announce({ t: 'buy', seat, marble, id });
+}
+
 async function run() {
   // Starting another game drops every pending tween and prompt, so an old loop simply never wakes.
   while (game.winner === null) {
     const seat = game.turn, back = game.back;
+    if (game.party && !game.paid) { game.money[seat] += income(game, seat); game.paid = true; } // once a turn, not for extra rolls
     save();
     match.away = online ? online.people.filter(p => !p.link && p.seat !== me).map(p => p.seat) : [];
     announce({ t: 'turn', game: clone(game), match: clone(match), speed: prefs.speed });
@@ -579,12 +667,13 @@ async function run() {
       if (isComputer(seat)) { await wait(350); mv = chooseMove(game, moves, match.level, n); }
       else mv = await decide(seat, 'move', n);
     }
-    if (mv) await announce({ t: 'move', mv }); else await announce({ t: 'none', seat, n });
+    if (mv) await announce({ t: 'move', mv }); else await announce({ t: 'none', seat, n, stay: moves.length > 0 });
+    if (game.party && mv?.kind === 'center') await visitShop(seat, mv.marble);
     // Taking the centre earns the backward roll first, then any extra turn from a 6.
     if (mv?.kind === 'center') game.back = { six: n === 6 };
     else {
       game.back = null; game.again = back ? back.six : n === 6;
-      if (!game.again && game.winner === null) game.turn = nextSeat(game);
+      if (!game.again && game.winner === null) { game.turn = nextSeat(game); game.paid = false; }
     }
   }
   save();
@@ -611,7 +700,7 @@ function begin(saved) {
   else {
     match = { level: prefs.level, color: prefs.color };
     const seats = [[0, 2], [0, 1, 2], [0, 1, 2, 3]][prefs.foes - 1];
-    game = newGame(seats, seats[Math.floor(Math.random() * seats.length)]);
+    game = newGame(seats, seats[Math.floor(Math.random() * seats.length)], !!prefs.mode);
   }
   setTable(); run();
 }
@@ -642,11 +731,13 @@ function takeName() {
   if (!name) { lobbyNote('Enter your name first.', true); $('on-name').focus(); return false; }
   prefs.name = cleanName(name); savePrefs(); return true;
 }
-function showLobby(people, mine, isHost, level) {
+function showLobby(people, mine, isHost, party) {
   $('on-setup').hidden = true; $('on-lobby').hidden = false;
   $('on-url').value = inviteUrl(online.code); $('on-codeis').textContent = online.code;
   $('on-people').replaceChildren(...people.map((n, i) => make('li', { textContent: n + (i === mine ? ' (you)' : i === 0 ? ' (host)' : '') })));
   $('on-host').hidden = $('on-start').hidden = !isHost;
+  $('on-game').hidden = isHost; $('on-game').textContent = `Game: ${party ? 'Party Mode' : 'Classic'}`;
+  if (isHost) for (const r of document.getElementsByName('on-mode')) r.checked = +r.value === +party;
   if (isHost) {
     const full = people.length === 4, alone = people.length === 1;
     $('on-fill').closest('label').hidden = full;
@@ -657,8 +748,8 @@ function showLobby(people, mine, isHost, level) {
 function sendLobby() {
   if (online?.role !== 'host' || online.started) return;
   const names = online.people.map(p => p.name);
-  online.people.forEach((p, i) => p.link?.send({ t: 'lobby', names, you: i }));
-  showLobby(names, 0, true);
+  online.people.forEach((p, i) => p.link?.send({ t: 'lobby', names, you: i, party: !!prefs.mode }));
+  showLobby(names, 0, true, !!prefs.mode);
 }
 function leave() {
   if (!online) return;
@@ -704,7 +795,7 @@ function fromGuest(link, m) {
   showPlayers(); sync(p); watchSeat();
 }
 function sync(p) {
-  const ask = waiting && { t: 'ask', seat: waiting.seat, kind: waiting.kind, n: waiting.n };
+  const ask = waiting && { t: 'ask', seat: waiting.seat, kind: waiting.kind, n: waiting.n, ...waiting.shop };
   p.link.send({ t: 'sync', game: clone(game), match: clone(match), seat: p.seat, host: online.people[0].name, speed: prefs.speed, ask });
 }
 function guestLost(link) {
@@ -724,7 +815,7 @@ function startOnline() {
   reset(); me = 0;
   match = { level: prefs.level, color: prefs.color, names: {} };
   for (const p of online.people) match.names[p.seat] = p.name;
-  game = newGame(seats, seats[Math.floor(Math.random() * seats.length)]);
+  game = newGame(seats, seats[Math.floor(Math.random() * seats.length)], !!prefs.mode);
   online.started = playing = true;
   $('d-online').close('started');
   setTable(); online.people.forEach(p => p.link && sync(p)); run();
@@ -770,7 +861,7 @@ function fromHost(m) {
     Object.assign(o, { known: true, tries: 0, started: false, host: m.names[0] }); $('on-join').disabled = false;
     reset(); say(''); labels(); history.replaceState(null, '', inviteUrl(o.code));
     for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'd-online') d.close('started');
-    openOnline(); showLobby(m.names, m.you, false);
+    openOnline(); showLobby(m.names, m.you, false, m.party);
   } else if (m.t === 'sync') {
     Object.assign(o, { known: true, tries: 0, started: true, host: m.host, speed: m.speed }); $('on-join').disabled = false;
     history.replaceState(null, '', inviteUrl(o.code));
@@ -805,6 +896,7 @@ $('on-copy').onclick = async () => {
 };
 $('on-url').onfocus = () => $('on-url').select();
 $('on-fill').onchange = sendLobby;
+for (const r of document.getElementsByName('on-mode')) r.onchange = () => { prefs.mode = +r.value; savePrefs(); sendLobby(); };
 $('on-start').onclick = startOnline;
 $('on-leave').onclick = () => $('d-online').close('leave');
 $('d-online').addEventListener('close', () => {
@@ -818,7 +910,7 @@ addEventListener('hashchange', () => { if (readCode(location.hash)) location.rel
 /* ---------- menus ---------- */
 const form = $('d-new').querySelector('form');
 function openNew() {
-  for (const k of ['foes', 'level', 'color']) form.elements[k].value = prefs[k];
+  for (const k of ['mode', 'foes', 'level', 'color']) form.elements[k].value = prefs[k];
   form.elements.auto.checked = prefs.auto;
   $('resume').hidden = !(playing && (online?.started || game.winner === null)) && !savedGame;
   $('leaving').hidden = !online; $('b-online').hidden = !!online;
@@ -832,7 +924,7 @@ $('d-new').addEventListener('close', () => {
   const how = $('d-new').returnValue;
   if (how === 'started') return;
   prefs.auto = form.elements.auto.checked;
-  if (how === 'start' || how === 'online') for (const k of ['foes', 'level', 'color']) prefs[k] = +form.elements[k].value;
+  if (how === 'start' || how === 'online') for (const k of ['mode', 'foes', 'level', 'color']) prefs[k] = +form.elements[k].value;
   savePrefs(); wake();
   if (how === 'online') { openOnline(); return; }
   if (how === 'start' || !playing) {
@@ -863,6 +955,8 @@ $('dev').onclick = e => {
 };
 $('b-speed').onclick = () => { prefs.speed = { 1: 2, 2: 4 }[prefs.speed] ?? 1; labels(); savePrefs(); };
 $('b-sound').onclick = () => { prefs.sound = !prefs.sound; labels(); savePrefs(); };
+
+$('mod-list').append(...Object.values(MODS).map(m => make('li', {}, make('b', { textContent: `${m.name} ($${m.price}):` }), ` ${m.text}`)));
 
 /* ---------- go ---------- */
 match = savedGame?.match ?? { level: prefs.level, color: prefs.color };
