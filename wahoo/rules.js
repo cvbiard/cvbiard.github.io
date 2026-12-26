@@ -16,27 +16,33 @@ export const trackHole = (seat, p) => (seat * 18 + 3 + p) % 72;
    modifiers, which stay on that marble for the rest of the game. */
 export const START_MONEY = 5, TURN_MONEY = 1, SHOP_SIZE = 2;
 export const MODS = {
-  double: { name: 'Double Time', price: 15, color: '#e0559a', text: 'This marble moves twice as many spaces, even when someone moves it backward.' },
-  money: { name: 'Money Maker', price: 8, color: '#3fae5a', text: 'You earn double money every turn.' },
+  double: { name: 'Double Time', price: 15, color: '#e0559a', text: 'This marble moves twice as many spaces forward. Moving backward is the normal amount.' },
+  money: { name: 'Money Maker', price: 8, color: '#3fae5a', text: 'You gain $2 instead of $1 each turn.' },
   both: { name: 'Two-Way', price: 10, color: '#35b5c9', text: 'Your rolls can move this marble forward or backward, but not back past your start hole.' },
   out: { name: 'Easy Out', price: 6, color: '#f28a2e', text: 'This marble can come out of base on any roll.' },
   iron: { name: 'Ironclad', price: 12, color: '#8d96a3', text: 'This marble can’t be bumped, but it moves 2 less than you roll. A 1 moves it backward.' },
   snow: { name: 'Snowball', price: 15, color: '#8a5cd6', text: 'This marble moves 1 more space each time you move it. Moving another of your marbles resets it.' },
+  jump: { name: 'Leapfrog', price: 7, color: '#f5d327', text: 'This marble can jump over your other marbles.' },
+  flex: { name: 'Free Stride', price: 18, color: '#d62b2b', text: 'This marble can move the number you roll or any smaller number, even zero.' },
 };
 const CHEAPEST = Math.min(...Object.values(MODS).map(m => m.price));
 export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].includes(mod);
-export const income = (g, seat) => TURN_MONEY * 2 ** g.mods[seat].filter(m => m.includes('money')).length;
+export const income = (g, seat) => TURN_MONEY + g.mods[seat].filter(m => m.includes('money')).length;
 export function stockShop(g, seat, marble, random = Math.random) {
   const left = Object.keys(MODS).filter(id => !has(g, seat, marble, id)), offers = [];
   while (left.length && offers.length < SHOP_SIZE) offers.push(...left.splice(Math.floor(random() * left.length), 1));
   return offers;
 }
 export function buy(g, seat, marble, id) { g.money[seat] -= MODS[id].price; g.mods[seat][marble].push(id); }
-// How far a roll moves one of your own marbles. Negative means backward.
-export const distance = (g, seat, m, roll) => !g.party ? roll
-  : (roll + (has(g, seat, m, 'snow') ? g.streak[seat][m] : 0) - (has(g, seat, m, 'iron') ? 2 : 0)) * (has(g, seat, m, 'double') ? 2 : 1);
-// Going backward with Two-Way is a choice, so if that's all you can do you may stay put.
-export const mayStay = moves => moves.length > 0 && moves.every(m => m.optional);
+// Modifiers can be sold for half their price at any point in your turn.
+export const resale = id => Math.floor(MODS[id].price / 2);
+export function sell(g, seat, marble, id) {
+  g.money[seat] += resale(id);
+  g.mods[seat][marble] = g.mods[seat][marble].filter(m => m !== id);
+  if (id === 'snow') g.streak[seat][marble] = 0;
+}
+// A number after Snowball and Ironclad. Negative means backward. Double Time comes after, and only forward.
+const adjust = (g, seat, m, n) => n + (has(g, seat, m, 'snow') ? g.streak[seat][m] : 0) - (has(g, seat, m, 'iron') ? 2 : 0);
 
 export function newGame(seats, first = seats[0], party = false) {
   const each = f => [0, 1, 2, 3].map(f);
@@ -59,11 +65,13 @@ function rivalAt(g, seat, p) {
   return null;
 }
 
-// A run of spaces for a marble, or null if it can't be done: it can't pass or land on
-// its owner's other marbles, land on an Ironclad marble, or leave the board.
+// A run of spaces for a marble, or null if it can't be done: it can't land on its owner's
+// other marbles or pass them (unless it has Leapfrog), land on an Ironclad marble, or leave the board.
 function travel(g, seat, marble, path, kind, extra) {
-  if (!path.length || path.some(p => ownAt(g, seat, p))) return null;
-  const to = path[path.length - 1], bump = rivalAt(g, seat, to);
+  if (!path.length) return null;
+  const to = path[path.length - 1];
+  if (has(g, seat, marble, 'jump') ? ownAt(g, seat, to) : path.some(p => ownAt(g, seat, p))) return null;
+  const bump = rivalAt(g, seat, to);
   if (bump && has(g, bump.seat, bump.marble, 'iron')) return null;
   return { seat, marble, from: g.pos[seat][marble], to, path, kind, bump, ...extra };
 }
@@ -90,11 +98,14 @@ export function legalMoves(g, seat, roll) {
         if (p + n <= GOAL) add(travel(g, seat, m, count(p, n), p + n > LAST ? 'home' : 'move'));
         if (p <= ENTRY && p + n - 1 === ENTRY) add(travel(g, seat, m, [...count(p, n - 1), CENTER], 'center'));
       };
-      const n = distance(g, seat, m, roll), either = has(g, seat, m, 'both');
-      if (n > 0) forward(n); else if (n < 0) add(backward(g, seat, m, -n, 'reverse'));
-      if (either && n > 0) add(backward(g, seat, m, n, 'reverse', { optional: true })); else if (either && n < 0) forward(-n);
-      // Modifiers could make home impossible to fill, so there the plain roll works too.
-      if (n !== roll && p + Math.max(n, roll) > LAST) forward(roll);
+      const twice = has(g, seat, m, 'double') ? 2 : 1, either = has(g, seat, m, 'both'), flex = has(g, seat, m, 'flex');
+      for (let k = flex ? 1 : roll; k <= roll; k++) { // Free Stride: pick a number, then the other modifiers apply
+        const n = adjust(g, seat, m, k), far = Math.abs(n);
+        if (n > 0 || (n && either)) forward(far * twice);
+        if (n < 0 || (n && either)) add(backward(g, seat, m, far, 'reverse'));
+      }
+      // Moving zero is the same whichever marble does it, so it's offered once.
+      if (flex && !out.some(o => o.kind === 'stay')) out.push({ seat, marble: m, from: p, to: p, path: [], kind: 'stay', bump: null });
     }
   });
   return out;
@@ -110,17 +121,18 @@ export function settled(g, seat, p) {
 // Reaching the centre earns a roll that must push a marble backwards, whoever owns
 // it. That can pull one out of a home row unless it's settled. It can't pass or land
 // on its owner's other marbles, or go back past its owner's start hole. Marbles in
-// base and the centre stay put.
+// base and the centre stay put. A 6 earns another one.
 export function backMoves(g, by, roll) {
   const out = [];
   for (const seat of g.seats) g.pos[seat].forEach((_, marble) => {
-    const mv = backward(g, seat, marble, roll * (has(g, seat, marble, 'double') ? 2 : 1), 'back', { by });
+    const mv = backward(g, seat, marble, roll, 'back', { by });
     if (mv) out.push(mv);
   });
   return out;
 }
 
 export function applyMove(g, mv) {
+  if (mv.kind === 'stay') return;
   if (mv.bump) {
     const by = mv.by ?? mv.seat;
     g.pos[mv.bump.seat][mv.bump.marble] = BASE;
@@ -196,31 +208,34 @@ function quick(g, moves, by) { // a fast, sensible move for everyone in the imag
     if (m.bump) v += worth(g.pos[m.bump.seat][m.bump.marble]) * (m.bump.seat === by ? -1 : 0.4);
     if (v > top) { top = v; best = m; }
   }
-  return top < 0 && mayStay(moves) ? null : best;
+  return best;
 }
 // In Party Mode the centre is also a chance to shop.
-const shopPull = (g, by, mv) => g.party && mv?.kind === 'center' && g.mods[by][mv.marble].length < Object.keys(MODS).length && g.money[by] >= CHEAPEST ? 12 : 0;
+const shopPull = (g, by, mv) => g.party && mv.kind === 'center' && g.mods[by][mv.marble].length < Object.keys(MODS).length && g.money[by] >= CHEAPEST ? 12 : 0;
 function imagine(g, by, mv, roll, dice) {
-  let seat = by, back = mv?.kind === 'center' ? { six: roll === 6 } : null;
-  const wasSix = mv?.kind === 'back' ? g.back?.six : roll === 6;
-  const next = () => { seat = g.seats[(g.seats.indexOf(seat) + 1) % g.seats.length]; };
-  if (mv) applyMove(g, mv);
-  if (!back && !wasSix) next();
+  let seat = by, back = mv.kind === 'back' ? g.back ?? {} : null;
+  const step = (m, n) => {
+    if (m) applyMove(g, m);
+    if (m?.kind === 'center') { back = { six: n === 6 }; return; }
+    if (back && n === 6) return; // a 6 going backward earns another backward roll
+    const again = back ? back.six : n === 6;
+    back = null; if (!again) seat = g.seats[(g.seats.indexOf(seat) + 1) % g.seats.length];
+  };
+  step(mv, roll);
   for (const n of dice) {
     if (g.winner !== null) break;
-    const moves = back ? backMoves(g, seat, n) : legalMoves(g, seat, n), m = moves.length ? quick(g, moves, seat) : null;
-    if (m) applyMove(g, m);
-    if (m?.kind === 'center') { back = { six: n === 6 }; continue; }
-    const again = back ? back.six : n === 6;
-    back = null; if (!again) next();
+    const moves = back ? backMoves(g, seat, n) : legalMoves(g, seat, n);
+    step(moves.length ? quick(g, moves, seat) : null, n);
   }
   if (g.winner !== null) return g.winner === by ? 500 : -500;
   return score(g, by, true);
 }
 export const PLAN = { futures: 60, rolls: 1 }; // rolls: how far ahead, per player. Longer guesses proved less reliable.
 function plan(g, moves, by, roll, random) {
-  const sums = moves.map(m => shopPull(g, by, m) * PLAN.futures);
-  for (let i = 0; i < PLAN.futures; i++) {
+  // Modifiers can give dozens of options, so share the thinking between them.
+  const futures = Math.max(15, Math.min(PLAN.futures, Math.round(PLAN.futures * 6 / moves.length)));
+  const sums = moves.map(m => shopPull(g, by, m) * futures);
+  for (let i = 0; i < futures; i++) {
     const dice = Array.from({ length: PLAN.rolls * g.seats.length }, () => 1 + Math.floor(random() * 6)); // same luck for every option
     moves.forEach((m, k) => { sums[k] += imagine(copy(g), by, m, roll, dice); });
   }
@@ -232,17 +247,16 @@ function plan(g, moves, by, roll, random) {
 export function chooseMove(g, moves, level, roll, random = Math.random) {
   if (!moves.length) return null;
   const by = moves[0].by ?? moves[0].seat;
-  if (mayStay(moves)) moves = [...moves, null]; // null: leave everything where it is
   if (moves.length === 1) return moves[0];
   if (level === 2) return plan(g, moves, by, roll, random);
   if (level === 0 && random() < 0.6) {
-    const rivals = moves.filter(m => m && m.seat !== by), some = rivals.length ? rivals : moves;
+    const rivals = moves.filter(m => m.seat !== by), some = rivals.length ? rivals : moves;
     return some[Math.floor(random() * some.length)];
   }
   let best = null, top = -Infinity;
   for (const mv of moves) {
     const t = copy(g);
-    if (mv) applyMove(t, mv);
+    applyMove(t, mv);
     const v = (t.winner === by ? 1e6 : 0) + score(t, by, false) + shopPull(g, by, mv) + random() * 0.01;
     if (v > top) { top = v; best = mv; }
   }
@@ -252,7 +266,7 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [4, 3], money: [1, 1], both: [4, 1.5], out: [3, 3.5], iron: [-13, 4], snow: [5, 9] };
+export const VALUE = { double: [-7, -2], money: [1, 1], both: [5, 1], out: [2, 2.5], iron: [-19, -1], snow: [5, 7], jump: [2, 0.5], flex: [11, 14] };
 export function chooseBuy(g, seat, offers, level, random = Math.random) {
   const can = offers.filter(id => MODS[id].price <= g.money[seat]);
   if (!can.length) return null;
@@ -260,4 +274,42 @@ export function chooseBuy(g, seat, offers, level, random = Math.random) {
   const rate = id => level === 1 ? MODS[id].price : VALUE[id][g.seats.length > 2 ? 1 : 0];
   const best = can.reduce((a, b) => rate(b) > rate(a) ? b : a);
   return level === 2 && rate(best) <= 0 ? null : best;
+}
+
+// Would selling something of yours give you a move you don't have with this roll?
+const without = (g, seat, marble, ids) => {
+  const t = copy(g);
+  t.mods = g.mods.map((r, s) => s === seat ? r.map((l, m) => m === marble ? l.filter(id => !ids.includes(id)) : l) : r);
+  if (ids.includes('snow')) t.streak[seat][marble] = 0;
+  return t;
+};
+export function saleHelps(g, seat, roll) {
+  if (!g.party || g.back) return false;
+  const now = new Set(legalMoves(g, seat, roll).map(m => m.marble + ':' + m.to));
+  return g.mods[seat].some((ids, m) => ids.length && [...ids.map(id => [id]), ids].some(some =>
+    legalMoves(without(g, seat, m, some), seat, roll).some(mv => !now.has(mv.marble + ':' + mv.to))));
+}
+
+// What a computer sells, or null. All of them sell when no roll could move them forward any more
+// (Double Time can only cover even distances, for example). Sharp players also sell to win on
+// the spot, and cash in modifiers that are no use to a marble that's home for good.
+export function chooseSale(g, seat, level, roll = null) {
+  const owned = g.mods[seat].flatMap((ids, marble) => ids.map(id => ({ marble, id })));
+  if (!owned.length) return null;
+  const rolls = [1, 2, 3, 4, 5, 6];
+  if (level === 2) {
+    if (roll) {
+      const wins = t => legalMoves(t, seat, roll).some(m => { const u = copy(t); applyMove(u, m); return u.winner === seat; });
+      return wins(g) ? null : owned.find(o => wins(without(g, seat, o.marble, [o.id]))) ?? null;
+    }
+    const spare = owned.find(o => o.id !== 'money' && o.id !== 'flex' && settled(g, seat, g.pos[seat][o.marble]));
+    if (spare) return spare;
+  }
+  if (roll) return null;
+  const ways = t => rolls.filter(n => legalMoves(t, seat, n).some(m => m.kind !== 'stay' && m.kind !== 'reverse')).length;
+  if (ways(g)) return null;
+  const best = owned.map(o => ({ ...o, ways: ways(without(g, seat, o.marble, [o.id])) })).sort((a, b) => b.ways - a.ways)[0];
+  if (best.ways) return { marble: best.marble, id: best.id };
+  // One sale isn't enough: start with a marble that would be free without any of them.
+  return owned.find(o => ways(without(g, seat, o.marble, g.mods[seat][o.marble]))) ?? null;
 }

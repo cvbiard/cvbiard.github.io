@@ -32,22 +32,23 @@ h1,h2{font:400 34px/1.05 Shrikhand,Georgia,serif;margin:0}
 #players .pips u{width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line)}
 #players .cash{margin-left:auto;font-weight:800;line-height:11px}
 #players .pips u.in{background:var(--c);box-shadow:none}
-#bar{position:fixed;z-index:1;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;align-items:center;gap:12px;padding:0 12px;pointer-events:none}
+#bar{position:fixed;z-index:1;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:0 12px;pointer-events:none}
 #say{margin:0;background:var(--ink);color:#fff;font-weight:700;padding:11px 18px;border-radius:10px;box-shadow:var(--lift);text-wrap:balance}
 #roll,.go{background:var(--go);color:#fff;font-size:18px;font-weight:800;padding:12px 24px;box-shadow:var(--lift)}
 #roll{pointer-events:auto;white-space:nowrap}
 #roll:hover,.go:hover{background:#9c2515}
 #tags button{position:fixed;z-index:1;left:0;top:0;min-height:0;padding:5px 10px;font-size:15px;line-height:1.15;border-radius:9px;box-shadow:var(--lift);white-space:nowrap;will-change:transform}
 #tags button::before{content:"";position:absolute;inset:-7px -3px}
-#shop{position:fixed;z-index:3;left:0;right:0;bottom:calc(78px + env(safe-area-inset-bottom));margin:0 auto;width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 100px);overflow:auto;background:var(--paper);border-radius:16px;padding:16px;box-shadow:var(--lift);outline:0}
-#shop header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}#shop header b{font-size:20px;font-weight:800;white-space:nowrap}
+#shop,#sellbox{position:fixed;z-index:3;left:0;right:0;bottom:calc(78px + env(safe-area-inset-bottom));margin:0 auto;width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 100px);overflow:auto;background:var(--paper);border-radius:16px;padding:16px;box-shadow:var(--lift);outline:0}
+#sellbox{z-index:4}#shop header,#sellbox header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}#shop header b,#sellbox header b{font-size:20px;font-weight:800;white-space:nowrap}
 #offers{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;margin:12px 0 10px}
 #offers button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:12px;font-weight:500;line-height:1.35;box-shadow:inset 0 0 0 2px var(--line),inset 0 7px var(--c);padding-top:18px}
 #offers button b{font-size:18px;font-weight:800}#offers button em{margin-top:auto;font-style:normal;font-weight:800}
-#leave-shop{width:100%}
+#leave-shop,#close-sell{width:100%}
+#owned h3{font-size:16px;margin:14px 0 6px}#owned button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:6px;text-align:left;box-shadow:inset 0 0 0 2px var(--line),inset 7px 0 var(--c);padding-left:18px}#owned+button{margin-top:14px}
 #peek{position:fixed;z-index:3;left:0;top:0;max-width:270px;background:var(--paper);border-radius:10px;padding:9px 12px;box-shadow:var(--lift);font-size:14px;line-height:1.35;pointer-events:none}
 #peek p{margin:0}#peek p+p{margin-top:6px}#peek i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}
-#stay{pointer-events:auto;box-shadow:var(--lift);min-height:48px;white-space:nowrap}
+#stay,#sell{pointer-events:auto;box-shadow:var(--lift);min-height:48px;white-space:nowrap}
 #shout{position:fixed;z-index:1;inset:0;display:grid;place-items:center;pointer-events:none;font:400 clamp(64px,15vw,170px)/1 Shrikhand,Georgia,serif;color:var(--paper);text-shadow:0 4px 0 var(--go),0 12px 34px rgba(0,0,0,.45);opacity:0}
 #shout.on{animation:shout 1.5s ease-out}
 @keyframes shout{0%{opacity:0;transform:scale(.6) rotate(-7deg)}14%{opacity:1;transform:scale(1.05) rotate(-5deg)}70%{opacity:1;transform:rotate(-5deg)}100%{opacity:0;transform:translateY(-20px) rotate(-5deg)}}
@@ -100,11 +101,16 @@ button:disabled{opacity:.5;cursor:default}
 </div>
 <ul id="players" aria-label="Players and marbles home"></ul>
 <div id="tags" role="group" aria-label="Your moves"></div>
-<div id="bar"><p id="say" role="status" hidden></p><button id="nudge" hidden></button><button id="stay" hidden>Stay put</button><button id="roll" hidden>Roll</button></div>
+<div id="bar"><p id="say" role="status" hidden></p><button id="nudge" hidden></button><button id="stay" hidden>Stay put</button><button id="sell" aria-haspopup="true" hidden>Sell</button><button id="roll" hidden>Roll</button></div>
 <section id="shop" aria-labelledby="t-shop" tabindex="-1" hidden>
  <header><h2 id="t-shop">Shop</h2><b id="wallet"></b></header>
  <div id="offers"></div>
  <button class="plain" id="leave-shop">Leave without buying</button>
+</section>
+<section id="sellbox" aria-labelledby="t-sell" tabindex="-1" hidden>
+ <header><h2 id="t-sell">Sell modifiers</h2><b id="purse"></b></header>
+ <div id="owned"></div>
+ <button class="plain" id="close-sell">Done</button>
 </section>
 <div id="peek" role="status" hidden></div>
 <div id="shout" aria-hidden="true"></div>
@@ -158,14 +164,14 @@ button:disabled{opacity:.5;cursor:default}
   <li>Land exactly on a rival’s marble to send it back to base.</li>
   <li>You can’t land on or pass your own marbles.</li>
   <li>The <b>center hole</b> is a shortcut. You can only enter from the inside corner of the row you come out on, the one your color’s star point aims at. The center counts as one step past it, and you must land there exactly. Only a <b>1</b> gets you out, to any of the four inside corners.</li>
-  <li>Taking the center earns a <b>backward roll</b>. You must move one marble back that many spaces if you can, yours or a rival’s. It can’t pass or land on its owner’s other marbles, or go back past its owner’s start hole. Landing on anyone else’s marble bumps it.</li>
+  <li>Taking the center earns a <b>backward roll</b>. You must move one marble back that many spaces if you can, yours or a rival’s. It can’t pass or land on its owner’s other marbles, or go back past its owner’s start hole. Landing on anyone else’s marble bumps it. Roll a <b>6</b> and you roll again to move another marble back.</li>
   <li>After a full lap, turn up your own color’s row. You need an exact roll to fit. Marbles there can’t be bumped, but a backward roll can pull one out unless it’s as far in as it can go.</li>
   <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
  </ul>
  <h2 style="font-size:26px;margin-top:22px">Party Mode</h2>
- <p>Everyone starts with $5 and earns $1 at the start of each turn. Taking the center opens a shop with two random modifiers. Buy one and it stays on that marble all game, even back in base. A marble can collect several.</p>
+ <p>Everyone starts with $5 and earns $1 at the start of each turn. Taking the center opens a shop with two random modifiers. Buy one and it stays on that marble all game, even back in base. A marble can collect several. At any point in your turn you can sell a modifier for half its price, rounded down.</p>
  <ul id="mod-list"></ul>
- <p>Colored rings show which marbles have modifiers. Point at one or tap it to see what they do. So that nobody gets stuck, a marble that could reach its home row can always move the plain number you rolled too.</p>
+ <p>Colored rings show which marbles have modifiers. Point at one or tap it to see what they do. If a modifier leaves a marble unable to finish, sell it.</p>
  <p>Tap the die or press Space to roll. Tap a marble or press its number to move. Drag to turn the board, and pinch or scroll to zoom.</p>
  <div class="acts"><button class="go">Back to the game</button></div>
 </form></dialog>
@@ -179,6 +185,6 @@ button:disabled{opacity:.5;cursor:default}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
 "integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
 <script type="module">
-import('./game.js?v=9').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+import('./game.js?v=10').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
 </script>
 </body></html>
