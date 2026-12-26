@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Wahoo – Clark Biard</title>
+<meta name="description" content="Play Wahoo, the classic marble board game, in 3D against computer opponents.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23cf3a2b'/><circle cx='11' cy='10' r='4' fill='%23fff' opacity='.75'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karla:wght@500;700;800&family=Shrikhand&display=swap">
+<style>
+:root{color-scheme:light;--ink:#20303f;--paper:#fdf6e6;--line:#d9c9a6;--go:#b8321f;--lift:0 2px 0 rgba(20,30,40,.35),0 8px 20px rgba(20,30,40,.28)}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#8fa6b5;color:var(--ink);font:500 16px/1.45 Karla,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+[hidden]{display:none!important}
+button{font:700 16px/1.2 Karla,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:0;border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#fff}
+button:focus-visible,input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px;box-shadow:0 0 0 2px #fff}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1,h2{font:400 34px/1.05 Shrikhand,Georgia,serif;margin:0}
+#menu{position:fixed;z-index:2;top:calc(12px + env(safe-area-inset-top));right:12px;display:flex;gap:6px}
+#menu button{white-space:nowrap;box-shadow:var(--lift);padding:8px 12px}
+#players{position:fixed;z-index:1;top:calc(12px + env(safe-area-inset-top));left:12px;width:184px;display:grid;gap:8px;margin:0;padding:0;list-style:none}
+#players li{background:var(--paper);border-radius:10px;padding:9px 12px;box-shadow:var(--lift);display:grid;grid-template-columns:22px 1fr;column-gap:10px;align-items:center;opacity:.82}
+#players li.on{opacity:1;outline:3px solid var(--c)}
+#players i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0 9%,transparent 22%),var(--c)}
+#players b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#players .pips{grid-column:2;display:flex;gap:4px;margin-top:3px}
+#players .pips u{width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line)}
+#players .pips u.in{background:var(--c);box-shadow:none}
+#bar{position:fixed;z-index:1;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;align-items:center;gap:12px;padding:0 12px;pointer-events:none}
+#say{margin:0;background:var(--ink);color:#fff;font-weight:700;padding:11px 18px;border-radius:10px;box-shadow:var(--lift);text-wrap:balance}
+#roll,.go{background:var(--go);color:#fff;font-size:18px;font-weight:800;padding:12px 24px;box-shadow:var(--lift)}
+#roll{pointer-events:auto;white-space:nowrap}
+#roll:hover,.go:hover{background:#9c2515}
+#tags button{position:fixed;z-index:1;left:0;top:0;min-height:0;padding:5px 10px;font-size:15px;line-height:1.15;border-radius:9px;box-shadow:var(--lift);white-space:nowrap;will-change:transform}
+#tags button::before{content:"";position:absolute;inset:-7px -3px}
+#shout{position:fixed;z-index:1;inset:0;display:grid;place-items:center;pointer-events:none;font:400 clamp(64px,15vw,170px)/1 Shrikhand,Georgia,serif;color:var(--paper);text-shadow:0 4px 0 var(--go),0 12px 34px rgba(0,0,0,.45);opacity:0}
+#shout.on{animation:shout 1.5s ease-out}
+@keyframes shout{0%{opacity:0;transform:scale(.6) rotate(-7deg)}14%{opacity:1;transform:scale(1.05) rotate(-5deg)}70%{opacity:1;transform:rotate(-5deg)}100%{opacity:0;transform:translateY(-20px) rotate(-5deg)}}
+dialog{border:0;border-radius:16px;background:var(--paper);color:var(--ink);padding:26px;width:min(440px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 24px 70px rgba(10,20,30,.5)}
+dialog::backdrop{background:rgba(24,36,48,.38)}
+dialog h1{font-size:58px;color:var(--go)}
+dialog p{margin:8px 0 0}
+dialog ul{margin:14px 0 0;padding-left:20px}dialog li{margin-top:7px}
+fieldset{border:0;padding:0;margin:18px 0 0}legend{font-weight:800;padding:0;margin-bottom:7px}
+.opts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.opts label{position:relative;cursor:pointer}
+.opts input{position:absolute;opacity:0;inset:0;margin:0;width:100%;height:100%;cursor:pointer}
+.opts span{display:grid;place-items:center;min-height:44px;border-radius:10px;font-weight:700;box-shadow:inset 0 0 0 2px var(--line)}
+.opts input:checked+span{background:var(--ink);color:#fff;box-shadow:none}
+.check{display:flex;gap:10px;align-items:center;margin-top:16px;min-height:44px;cursor:pointer}.check input{width:20px;height:20px;accent-color:var(--ink);flex:none}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.acts button{flex:1;min-height:50px;white-space:nowrap}.plain{box-shadow:inset 0 0 0 2px var(--line)}
+#failed{position:fixed;z-index:9;inset:0;margin:auto;width:min(360px,86%);height:max-content;padding:20px;background:var(--paper);border-radius:14px;font-weight:700;text-align:center}
+@media (max-width:760px),(max-height:520px){#menu button{font-size:15px;padding:8px 10px}}
+@media (max-width:760px){
+ #menu{left:12px;justify-content:space-between;gap:4px}#menu button{font-size:14px;padding:8px 7px;flex:auto}
+ #players{top:calc(64px + env(safe-area-inset-top));right:12px;width:auto;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+ #players li{grid-template-columns:14px 1fr;column-gap:6px;padding:7px 8px;font-size:14px}#players i{width:14px;height:14px}
+ #players .pips{grid-column:1/-1;gap:3px}#players .pips u{width:10px;height:10px}
+ #say{padding:10px 14px;font-size:15px}#tags button{font-size:14px;padding:4px 8px}
+}
+@media (prefers-reduced-motion:reduce){#shout.on{animation:none}}
+</style></head>
+<body>
+<canvas id="scene" aria-label="Wahoo board. Drag to look around."></canvas>
+<nav id="menu" aria-label="Game">
+ <button id="b-new">New game</button><button id="b-rules">Rules</button><button id="b-speed">Speed 1×</button><button id="b-view">View</button><button id="b-sound">Sound on</button>
+</nav>
+<ul id="players" aria-label="Players and marbles home"></ul>
+<div id="tags" role="group" aria-label="Your moves"></div>
+<div id="bar"><p id="say" role="status" hidden></p><button id="roll" hidden>Roll</button></div>
+<div id="shout" aria-hidden="true"></div>
+
+<dialog id="d-new" aria-labelledby="t-new"><form method="dialog">
+ <h1 id="t-new">Wahoo</h1>
+ <p>Run your four marbles around the board and home before anyone else does.</p>
+ <fieldset><legend>Opponents</legend><div class="opts">
+  <label><input type="radio" name="foes" value="1"><span>1</span></label><label><input type="radio" name="foes" value="2"><span>2</span></label><label><input type="radio" name="foes" value="3" checked><span>3</span></label></div></fieldset>
+ <fieldset><legend>How well they play</legend><div class="opts">
+  <label><input type="radio" name="level" value="0"><span>Easy</span></label><label><input type="radio" name="level" value="1" checked><span>Fair</span></label><label><input type="radio" name="level" value="2"><span>Sharp</span></label></div></fieldset>
+ <fieldset><legend>Your marbles</legend><div class="opts">
+  <label><input type="radio" name="color" value="0" checked><span>Red</span></label><label><input type="radio" name="color" value="1"><span>Blue</span></label><label><input type="radio" name="color" value="2"><span>Yellow</span></label><label><input type="radio" name="color" value="3"><span>Green</span></label></div></fieldset>
+ <label class="check"><input type="checkbox" name="auto" checked> Move for me when there’s only one choice</label>
+ <div class="acts"><button class="plain" id="resume" value="resume">Keep playing</button><button class="go" id="start" value="start">Start game</button></div>
+</form></dialog>
+
+<dialog id="d-rules" aria-labelledby="t-rules"><form method="dialog">
+ <h2 id="t-rules">How to play</h2>
+ <ul>
+  <li>Roll a <b>1</b> or a <b>6</b> to bring a marble out of your base onto your start hole.</li>
+  <li>Marbles travel clockwise. A <b>6</b> earns another roll.</li>
+  <li>Land exactly on a rival’s marble to send it back to base.</li>
+  <li>You can’t land on or pass your own marbles.</li>
+  <li>The <b>center hole</b> is a shortcut. It counts as one step past any inner corner, and you must land there exactly. Only a <b>1</b> gets you out, to any inner corner you like.</li>
+  <li>After a full lap, turn up your own color’s row. Marbles there are safe. You need an exact roll to fit.</li>
+  <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
+ </ul>
+ <p>Tap the die or press Space to roll. Tap a marble or press its number to move. Drag to turn the board, and pinch or scroll to zoom.</p>
+ <div class="acts"><button class="go">Back to the game</button></div>
+</form></dialog>
+
+<dialog id="d-end" aria-labelledby="t-end"><form method="dialog">
+ <h2 id="t-end"></h2><p id="end-text"></p>
+ <div class="acts"><button class="plain" value="look">Look at the board</button><button class="go" value="again">Play again</button></div>
+</form></dialog>
+<noscript><p id="failed">Wahoo needs JavaScript to run.</p></noscript>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
+"integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
+<script type="module">
+import('./game.js').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+</script>
+</body></html>
