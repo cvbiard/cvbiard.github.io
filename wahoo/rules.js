@@ -21,7 +21,7 @@ export const REROLL = 5, REROLL_STEP = 1; // the first reroll's price, and how m
 export const MODS = {
   double: { name: 'Double Time', price: 15, color: '#e0559a', text: 'This marble moves twice as many spaces forward. Moving backward is the normal amount.' },
   both: { name: 'Two-Way', price: 10, color: '#35b5c9', text: 'Your rolls can move this marble forward or backward, but not back past your start hole.' },
-  out: { name: 'Easy Out', price: 10, color: '#f28a2e', base: true, text: 'All your marbles can come out of base on any roll. This works even while its own marble is in base.' },
+  out: { name: 'Easy Out', price: 10, color: '#f28a2e', text: 'While this marble is out of base, your others can come out on any roll.' },
   iron: { name: 'Ironclad', price: 12, color: '#8d96a3', text: 'This marble can’t be bumped, but it moves 2 less than you roll. A 1 moves it backward. It needs a 3 to leave the center instead of a 1.' },
   snow: { name: 'Snowball', price: 15, color: '#8a5cd6', text: 'This marble moves 1 more space each time you move it. Moving another of your marbles resets it, and so does being sent to base.' },
   jump: { name: 'Leapfrog', price: 10, color: '#f5d327', text: 'All your marbles can jump over each other.' },
@@ -361,7 +361,7 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [-7, -2], both: [2, 0.5], out: [5, 11], iron: [-24, 3], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15], settle: [1, 18], versatile: [2, 4] };
+export const VALUE = { double: [-7, -2], both: [2, 0.5], out: [3, 5], iron: [-24, 3], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15], settle: [1, 18], versatile: [2, 4] };
 // A second one of these on the same team adds nothing.
 const spare = (g, seat, id) => ['jump', 'spirit', 'out', 'settle', 'versatile'].includes(id) && g.mods[seat].some(m => m.includes(id));
 const value = (g, id) => VALUE[id][g.seats.length > 2 ? 1 : 0];

@@ -28,7 +28,8 @@ h1,h2{font:400 34px/1.05 Shrikhand,Georgia,serif;margin:0}
 #players li.on{opacity:1;outline:3px solid var(--c)}
 #players i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0 9%,transparent 22%),var(--c)}
 #players b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#players .pips{grid-column:2;display:flex;gap:4px;margin-top:3px}
+#players li{grid-template-columns:22px 1fr auto}#players small{font-size:14px}
+#players .pips{grid-column:2/-1;display:flex;gap:4px;margin-top:3px}
 #players .pips u{width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line)}
 #players .cash{margin-left:auto;font-weight:800;line-height:11px}
 #players .pips u.in{background:var(--c);box-shadow:none}
@@ -82,9 +83,10 @@ button:disabled{opacity:.5;cursor:default}
 @media (max-width:760px),(max-height:520px){#menu button{font-size:15px;padding:8px 10px}}
 @media (max-width:760px){
  #menu{left:12px;justify-content:space-between;gap:3px}#menu button{font-size:13px;padding:8px 3px;flex:auto}
- #dev{top:calc(128px + env(safe-area-inset-top));left:12px}#dev button{min-width:0;flex:1 1 0;padding:8px 4px}#dev button:first-child{flex:none;padding:8px 10px}
+ #dev{top:calc(146px + env(safe-area-inset-top));left:12px}#dev button{min-width:0;flex:1 1 0;padding:8px 4px}#dev button:first-child{flex:none;padding:8px 10px}
  #players{top:calc(64px + env(safe-area-inset-top));right:12px;width:auto;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
  #players li{grid-template-columns:14px 1fr;column-gap:6px;padding:7px 8px;font-size:14px}#players i{width:14px;height:14px}
+ #players small{grid-column:1/-1;font-size:12px;line-height:1.2}#players li{align-content:start}
  #players .pips{grid-column:1/-1;gap:3px}#players .pips u{width:10px;height:10px}
  #players .party{gap:2px}#players .party u{width:8px;height:8px}#players .cash{font-size:12px;line-height:8px}
  #offers button{font-size:14px}#offers button b{font-size:16px}
@@ -108,7 +110,7 @@ button:disabled{opacity:.5;cursor:default}
  <header><h2 id="t-shop">Shop</h2><b id="wallet"></b></header>
  <p id="slots"></p>
  <div id="offers"></div>
- <div class="pair"><button class="plain" id="reroll"></button><button class="plain" id="leave-shop">Leave without buying</button></div>
+ <div class="pair"><button class="plain" id="reroll"></button><button class="plain" id="leave-shop">Leave shop</button></div>
 </section>
 <section id="sellbox" aria-labelledby="t-sell" tabindex="-1" hidden>
  <header><h2 id="t-sell">Sell modifiers</h2><b id="purse"></b></header>
@@ -172,7 +174,7 @@ button:disabled{opacity:.5;cursor:default}
   <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
  </ul>
  <h2 style="font-size:26px;margin-top:22px">Party Mode</h2>
- <p>Everyone starts with $0. At the start of each turn you earn $1 for every marble you have in base. Taking the center opens a shop with two random modifiers. You can pay $5 to swap them for new ones, and each reroll costs $1 more until you leave. Buy one and it stays on that marble all game, but modifiers only work while their marble is out of base, unless they say otherwise. A marble can hold three at a time. At any point in your turn you can sell a modifier for half of what you paid, rounded down.</p>
+ <p>Everyone starts with $0. At the start of each turn you earn $1 for every marble you have in base. Taking the center opens a shop with two random modifiers. You can pay $5 to swap them for new ones, and each reroll costs $1 more until you leave. Buy as many as you can afford. They stay on that marble all game, but only work while their marble is out of base, unless they say otherwise. A marble can hold three at a time. At any point in your turn you can sell a modifier for half of what you paid, rounded down.</p>
  <p>Before you roll, you can pay to bring a marble out of base. It costs $5 the first time, and $5 more each time you do it for the rest of the game. You still get your roll.</p>
  <ul id="mod-list"></ul>
  <p>Colored rings show which marbles have modifiers. Point at one or tap it to see what they do. If a modifier leaves a marble unable to finish, sell it.</p>
@@ -189,6 +191,6 @@ button:disabled{opacity:.5;cursor:default}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
 "integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
 <script type="module">
-import('./game.js?v=15').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+import('./game.js?v=16').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
 </script>
 </body></html>
