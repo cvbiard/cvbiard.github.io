@@ -45,7 +45,7 @@ h1,h2{font:400 34px/1.05 Shrikhand,Georgia,serif;margin:0}
 #offers{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;margin:12px 0 10px}
 #offers button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:12px;font-weight:500;line-height:1.35;box-shadow:inset 0 0 0 2px var(--line),inset 0 7px var(--c);padding-top:18px}
 #offers button b{font-size:18px;font-weight:800}#offers button em{margin-top:auto;font-style:normal;font-weight:800}
-#shop .pair button{flex:1 1 auto;padding:8px 10px}#offers s{font-weight:500;margin-left:4px}
+#shop .pair button{flex:1 1 auto;padding:8px 10px}
 #close-sell{width:100%}
 #owned h3{font-size:16px;margin:14px 0 6px}#owned button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:6px;text-align:left;box-shadow:inset 0 0 0 2px var(--line),inset 7px 0 var(--c);padding-left:18px}#owned+button{margin-top:14px}
 #peek{position:fixed;z-index:3;left:0;top:0;max-width:270px;background:var(--paper);border-radius:10px;padding:9px 12px;box-shadow:var(--lift);font-size:14px;line-height:1.35;pointer-events:none}
@@ -172,7 +172,7 @@ button:disabled{opacity:.5;cursor:default}
   <li>If you have a legal move, you must take it. First to fill all four home holes wins.</li>
  </ul>
  <h2 style="font-size:26px;margin-top:22px">Party Mode</h2>
- <p>Everyone starts with $0. At the start of each turn you earn $1 for every marble you have in base. Taking the center opens a shop with two random modifiers. You can pay $5 to swap them for new ones, and each reroll costs $1 more until you leave. Buy one and it stays on that marble all game, even back in base. A marble can hold three at a time. At any point in your turn you can sell a modifier for half of what you paid, rounded down.</p>
+ <p>Everyone starts with $0. At the start of each turn you earn $1 for every marble you have in base. Taking the center opens a shop with two random modifiers. You can pay $5 to swap them for new ones, and each reroll costs $1 more until you leave. Buy one and it stays on that marble all game, but modifiers only work while their marble is out of base, unless they say otherwise. A marble can hold three at a time. At any point in your turn you can sell a modifier for half of what you paid, rounded down.</p>
  <p>Before you roll, you can pay to bring a marble out of base. It costs $5 the first time, and $5 more each time you do it for the rest of the game. You still get your roll.</p>
  <ul id="mod-list"></ul>
  <p>Colored rings show which marbles have modifiers. Point at one or tap it to see what they do. If a modifier leaves a marble unable to finish, sell it.</p>
@@ -189,6 +189,6 @@ button:disabled{opacity:.5;cursor:default}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"},
 "integrity":{"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js":"sha384-kpr3QEh3zBB1JNRR3Gw6ivsRaHFnU6x5SBj7N0Pu3WQQp2BBy+C6pUvpRFEmHj41","https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js":"sha384-/G9KyhRndq5peZHkugkg7ilFZtpCWJ+pcSqJV3w6O25tUsZpFYX6tZVuEXKSKZGh","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js":"sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/geometries/RoundedBoxGeometry.js":"sha384-gHmgcgYfabbVCqiNiLLSop7dMvxAqZsQsjokoDYKyrHmCD5jCPvDvFaXaAkHtTfM","https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/environments/RoomEnvironment.js":"sha384-vBQfaHIRdSnkUJcsOCavG/3jpvBJ67UdYmJIR/i8o2plEQWhnpJTKvj3Iz3uRKUi"}}</script>
 <script type="module">
-import('./game.js?v=13').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
+import('./game.js?v=14').catch(e=>{console.error(e);const p=document.createElement('p');p.id='failed';p.textContent='The game couldn’t start. It needs WebGL and an internet connection. Refresh the page to try again.';document.body.append(p)});
 </script>
 </body></html>

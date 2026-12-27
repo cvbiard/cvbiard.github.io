@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, price, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut } from './rules.js?v=11';
-import { openRoom, joinRoom, random } from './net.js?v=10';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut, sameMove } from './rules.js?v=12';
+import { openRoom, joinRoom, random } from './net.js?v=11';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -239,6 +239,22 @@ const facing = (n, yaw) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vec
   .multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...NORMALS[FACES.indexOf(n)]), new THREE.Vector3(0, 1, 0)));
 die.quaternion.copy(facing(6, 0.4));
 
+/* ---------- whose turn: a bright frame around their base ---------- */
+const turnFrame = new THREE.Group();
+for (const [outer, inner, y, color] of [[2.78, 2.14, 0.012, '#20303f'], [2.68, 2.24, 0.02, '#fff8e0']]) {
+  const s = new THREE.Shape(), h = new THREE.Path();
+  for (const [x, z] of [[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1]]) { s.lineTo(x * outer, z * outer); h.lineTo(x * inner, z * inner); }
+  s.holes.push(h);
+  const f = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  f.rotation.x = -Math.PI / 2; f.position.y = y; turnFrame.add(f);
+}
+scene.add(turnFrame);
+function frameTurn() {
+  turnFrame.visible = game.winner === null;
+  const [x, z] = spin([-6.6, 6.6], view(game.turn)); turnFrame.position.set(x, 0, z);
+  wake();
+}
+
 /* ---------- landing marker ---------- */
 const markers = Array.from({ length: 16 }, () => {
   const r = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.075, 10, 40), new THREE.MeshBasicMaterial({ color: '#20303f' }));
@@ -372,6 +388,11 @@ async function playMove(mv) {
   const ball = balls[mv.seat][mv.marble];
   peek(null);
   applyMove(game, mv);
+  if (mv.kind === 'swap') {
+    const o = mv.other;
+    await Promise.all([hop(ball, spot(mv.seat, mv.to, mv.marble), 800 / speed(), 1.6), hop(balls[o.seat][o.marble], spot(o.seat, o.to, o.marble), 800 / speed(), 3.2)]);
+    sfx.hop();
+  }
   for (const p of mv.path) {
     const to = spot(mv.seat, p, mv.marble), far = ball.position.distanceTo(to);
     await hop(ball, to, (150 + far * 45) / speed(), 0.35 + far * 0.18);
@@ -393,6 +414,7 @@ function say(text) { $('say').textContent = text; $('say').hidden = !text; }
 function shout(text) { const s = $('shout'); s.textContent = text; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); }
 function make(tag, props = {}, ...kids) { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; }
 function showPlayers() {
+  frameTurn();
   $('players').replaceChildren(...[...game.seats].sort((a, b) => view(a) - view(b)).map(s => {
     const n = game.pos[s].filter(isHome).length, away = match.away?.includes(s);
     const pips = make('span', { className: 'pips' }, ...[0, 1, 2, 3].map(i => make('u', { className: i < n ? 'in' : '' })));
@@ -411,6 +433,7 @@ function describe(mv) {
     + (mv.bump ? ` and bump${by === me ? '' : 's'} ${whose(bumped, by)} marble` : '');
   if (mv.door && mv.bump) return `${does(by, 'send')} two marbles back to base`;
   if (bumps(mv).length) return `${does(by, 'send')} ${whose(bumped, by)} marble back to base`;
+  if (mv.kind === 'swap') return mv.other.seat === by ? `${does(by, 'swap')} two of ${by === me ? 'your' : 'their'} marbles` : `${does(by, 'swap')} places with ${whose(mv.other.seat, by)} marble`;
   if (mv.kind === 'stay') return does(by, 'stay') + ' put';
   if (mv.kind === 'reverse') return `${does(by, 'move')} a marble back ${mv.path.length}`;
   return { center: does(by, 'take') + ' the center hole', home: does(by, 'get') + ' a marble home', out: does(by, 'bring') + ' a marble out' }[mv.kind] ?? '';
@@ -425,7 +448,7 @@ function askRoll() {
 }
 $('roll').onclick = () => rollNow?.();
 
-const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back', reverse: 'Back' };
+const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back', reverse: 'Back', swap: 'Swap' };
 const word = mv => bumps(mv).length ? 'Bump' : WORD[mv.kind];
 const key = mv => `${mv.seat}-${mv.marble}`;
 let tags = [];
@@ -447,9 +470,9 @@ function showTags() {
   tags = groups.map((moves, i) => {
     const mv = moves[0], back = mv.kind === 'back', label = moves.length > 1 ? 'Choose' : word(mv);
     const many = zoomed && groups.length > 4, far = (mv.kind === 'reverse' ? '−' : '+') + mv.path.length; // lots of choices: show how far each goes
-    const el = make('button', { textContent: back && !mv.bump ? i + 1 : many ? (['Move', 'Back'].includes(label) ? far : `${far} ${label}`) : `${i + 1} ${label}` });
+    const el = make('button', { textContent: back && !mv.bump ? i + 1 : many && mv.kind !== 'swap' ? (['Move', 'Back'].includes(label) ? far : `${far} ${label}`) : `${i + 1} ${label}` });
     el.setAttribute('aria-label', `${i + 1}: ${back ? `${whose(mv.seat, me)} marble back ${mv.path.length}${mv.bump ? `, bump ${nameOf(mv.bump.seat)}` : ''}`
-      : moves.map(m => (bumps(m).length ? `bump ${bumps(m).map(b => nameOf(b.seat)).join(' and ')}` : word(m).toLowerCase()) + (zoomed && ['move', 'reverse'].includes(m.kind) ? ` ${m.path.length}` : '')).join(' or ')}`);
+      : moves.map(m => (bumps(m).length ? `bump ${bumps(m).map(b => nameOf(b.seat)).join(' and ')}` : m.kind === 'swap' ? `swap with ${m.other.seat === me ? 'your own marble' : nameOf(m.other.seat)}` : word(m).toLowerCase()) + (zoomed && ['move', 'reverse'].includes(m.kind) ? ` ${m.path.length}` : '')).join(' or ')}`);
     if (back) el.style.setProperty('--c', COLORS[hue(mv.seat)]), el.className = 'owned';
     el.onpointerenter = el.onfocus = () => mark(moves); el.onpointerleave = el.onblur = () => mark(chosenMoves());
     el.onclick = () => choose(moves);
@@ -479,13 +502,13 @@ function askShop(shop) {
   return new Promise(done => {
     const pickOne = id => { $('shop').hidden = true; document.activeElement?.blur?.(); done(id); };
     $('offers').replaceChildren(...offers.map(id => {
-      const { name, text, price: full, color } = MODS[id], cost = price(game, me, id), short = cost - cash;
+      const { name, text, price: cost, color } = MODS[id], short = cost - cash;
       const b = make('button', { disabled: short > 0 || noRoom, onclick: () => pickOne(id) }, make('b', { textContent: name }), make('span', { textContent: text }),
-        make('em', { textContent: short > 0 ? `$${cost}. You need $${short} more` : noRoom ? `$${cost}. No room` : `Buy for $${cost}` }, ...(cost < full && short <= 0 ? [make('s', { textContent: `$${full}` })] : [])));
+        make('em', { textContent: short > 0 ? `$${cost}. You need $${short} more` : noRoom ? `$${cost}. No room` : `Buy for $${cost}` }));
       b.style.setProperty('--c', color); return b;
     }));
     $('leave-shop').onclick = () => pickOne(null);
-    $('reroll').textContent = `Reroll for $${rerollCost(rerolls)}`; $('reroll').disabled = !canReroll(game, me, shop);
+    $('reroll').textContent = `Reroll for $${rerollCost(game, me, rerolls)}`; $('reroll').disabled = !canReroll(game, me, shop);
     $('reroll').onclick = () => { $('reroll').disabled = true; reply('reroll', true); }; // the shop is then asked again with new offers
     $('shop').hidden = false;
     if (!dialogOpen()) $('shop').focus({ preventScroll: true }); // not a button, so Space can't buy by accident
@@ -539,7 +562,7 @@ function peek(at) {
   if (!at) return;
   const [s, m] = at;
   $('peek').replaceChildren(...game.mods[s][m].map(id => {
-    const p = make('p', {}, make('i'), make('b', { textContent: MODS[id].name + (id === 'snow' ? ` (now +${game.streak[s][m]})` : '') }), ` ${MODS[id].text}`);
+    const p = make('p', {}, make('i'), make('b', { textContent: MODS[id].name + (id === 'snow' ? ` (now +${game.streak[s][m]})` : '') + (game.pos[s][m] === BASE && !MODS[id].base ? ' (off in base)' : '') }), ` ${MODS[id].text}`);
     p.style.setProperty('--c', MODS[id].color); return p;
   }));
   const [x, y] = screen(balls[s][m].position), w = $('peek').offsetWidth, h = $('peek').offsetHeight;
@@ -636,7 +659,7 @@ async function show(ev) {
       say(game.back ? `Pick a marble to move back ${ev.n}` : `You rolled a ${ev.n}. ${moves.some(m => m.kind !== 'stay') ? 'Pick a marble' : moves.length ? 'You can only stay put' : 'No move unless you sell something'}`);
       offerSale(true); mv = await askMove(moves);
     }
-    if (current()) offerSale(false), reply('move', mv && { seat: mv.seat, marble: mv.marble, to: mv.to });
+    if (current()) offerSale(false), reply('move', mv && { seat: mv.seat, marble: mv.marble, to: mv.to, kind: mv.kind });
   } else if (ev.t === 'none') {
     const mine = ev.seat === me, base = game.pos[ev.seat];
     const stuck = !game.back && base.includes(BASE) && base.every(p => p === BASE || isHome(p));
@@ -659,7 +682,7 @@ async function show(ev) {
     say(`${does(ev.seat, 'pay')} $${ev.cost} to reroll the shop`);
     if (ev.seat !== me) await wait(1000);
   } else if (ev.t === 'buy') {
-    const cost = ev.id && price(game, ev.seat, ev.id);
+    const cost = ev.id && MODS[ev.id].price;
     if (ev.id) { buy(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers(); }
     say(ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${cost}` : `${does(ev.seat, 'leave')} the shop without buying`);
     await wait(ev.seat === me ? 700 : 1300);
@@ -683,10 +706,10 @@ function answer(seat, kind, value) {
   if (!w || w.selling || w.seat !== seat || w.kind !== kind) return;
   if (kind === 'shop') {
     value = value?.id ?? null;
-    if (value !== null && !(w.shop.offers.includes(value) && !full(game, seat, w.shop.marble) && price(game, seat, value) <= game.money[seat])) return;
+    if (value !== null && !(w.shop.offers.includes(value) && !full(game, seat, w.shop.marble) && MODS[value].price <= game.money[seat])) return;
   }
   if (kind === 'move' && !(value === null && !w.moves.length)) {
-    value = value ? w.moves.find(m => m.seat === value.seat && m.marble === value.marble && m.to === value.to) : null;
+    value = value ? w.moves.find(m => sameMove(m, value)) : null;
     if (!value) return; // not a legal move
   }
   waiting = null; $('nudge').hidden = true; w.done(value);
@@ -707,7 +730,7 @@ async function outFor(seat, value) {
 async function rerollFor(seat) {
   const w = waiting;
   if (!w || w.selling || w.seat !== seat || w.kind !== 'shop' || !canReroll(game, seat, w.shop)) return;
-  const cost = rerollCost(w.shop.rerolls);
+  const cost = rerollCost(game, seat, w.shop.rerolls);
   w.shop = restock(seat, w.shop);
   await interrupt(w, { t: 'reroll', seat, cost });
 }
@@ -753,7 +776,7 @@ async function visitShop(seat, marble) {
   if (isComputer(seat)) {
     await announce({ t: 'shop', seat });
     while (chooseReroll(game, seat, shop, match.level)) {
-      const cost = rerollCost(shop.rerolls);
+      const cost = rerollCost(game, seat, shop.rerolls);
       shop = restock(seat, shop); await announce({ t: 'reroll', seat, cost });
     }
     const swap = chooseSwap(game, seat, shop, match.level);
@@ -788,7 +811,7 @@ async function run() {
     if (mv?.kind === 'center') game.back = { six: n === 6 };
     else if (back && n === 6) game.back = { ...back, more: true }; // a 6 earns another backward roll
     else {
-      game.back = null; game.again = back ? back.six : n === 6;
+      game.back = null; game.again = back ? back.six : n === 6 && mv?.kind !== 'swap'; // a swap gives up the extra roll
       if (!game.again && game.winner === null) { game.turn = nextSeat(game); game.paid = false; }
     }
   }
