@@ -39,7 +39,9 @@ export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].i
 const on = (g, seat, marble, mod) => has(g, seat, marble, mod) && (MODS[mod].base || g.pos[seat][marble] !== BASE);
 const team = (g, seat, mod) => !!g.party && g.mods[seat].filter((_, m) => on(g, seat, m, mod)).length;
 export const full = (g, seat, marble) => g.mods[seat][marble].length >= SLOTS;
-export const income = (g, seat) => BASE_MONEY * g.pos[seat].filter((p, m) => p === BASE || on(g, seat, m, 'invest')).length;
+// Everyone also earns more as the race heats up: one share for each marble the leader has home.
+export const income = (g, seat) => BASE_MONEY * (g.pos[seat].filter((p, m) => p === BASE || on(g, seat, m, 'invest')).length
+  + Math.max(...g.seats.map(s => g.pos[s].filter(isHome).length)));
 const missing = (g, seat, marble) => Object.keys(MODS).filter(id => !has(g, seat, marble, id));
 // Two random modifiers this marble doesn't have. A reroll avoids repeating the old ones while it can.
 export function stockShop(g, seat, marble, random = Math.random, old = []) {
