@@ -27,12 +27,9 @@ export const MODS = {
   jump: { name: 'Leapfrog', price: 7, color: '#f5d327', text: 'This marble can jump over your other marbles.' },
   flex: { name: 'Free Stride', price: 18, color: '#d62b2b', text: 'This marble can move the number you roll or any smaller number, even zero.' },
   start: { name: 'Jump Start', price: 9, color: '#3a62d8', text: 'When a roll brings this marble out of base, it also moves the number you rolled.' },
-  camo: { name: 'Active Camo', price: 5, color: '#7a5a3c', text: 'Your opponents can’t see the modifiers on any of your marbles.' },
 };
 export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].includes(mod);
 export const full = (g, seat, marble) => g.mods[seat][marble].length >= SLOTS;
-// Active Camo covers all of a player's marbles.
-export const hidden = (g, seat, from) => !!g.party && seat !== from && g.mods[seat].some(m => m.includes('camo'));
 export const income = (g, seat) => BASE_MONEY * g.pos[seat].filter(p => p === BASE).length;
 // What a modifier costs this player. Each Discount they own takes another 25% off.
 export const price = (g, seat, id) => Math.floor(MODS[id].price * 0.75 ** g.mods[seat].filter(m => m.includes('discount')).length);
@@ -67,7 +64,14 @@ const adjust = (g, seat, m, n) => n + (has(g, seat, m, 'snow') ? g.streak[seat][
 export function upgrade(g) {
   if (!g.party) return;
   g.outs ??= [0, 0, 0, 0];
-  if (g.cost) return; // from before Discount replaced Money Maker
+  if (g.cost) { // modifiers that no longer exist (Active Camo) are refunded
+    g.mods.forEach((r, s) => r.forEach((ids, m) => {
+      for (const id of ids.filter(id => !MODS[id])) { g.money[s] += g.cost[s][m][id]; delete g.cost[s][m][id]; }
+      r[m] = ids.filter(id => MODS[id]);
+    }));
+    return;
+  }
+  // from before Discount replaced Money Maker
   g.mods = g.mods.map(r => r.map(ids => ids.map(id => id === 'money' ? 'discount' : id)));
   g.cost = g.mods.map(r => r.map(ids => Object.fromEntries(ids.map(id => [id, MODS[id].price]))));
 }
@@ -303,16 +307,12 @@ function plan(g, moves, by, roll, random) {
   return moves[sums.indexOf(Math.max(...sums))];
 }
 
-// What a player knows: computers can't see through Active Camo either.
-const seen = (g, by) => g.seats.some(s => hidden(g, s, by)) ? { ...g, mods: g.mods.map((r, s) => hidden(g, s, by) ? r.map(() => []) : r) } : g;
-
 // Difficulty only changes how well a move is chosen, never the dice.
 // level: 0 easy (often picks at random), 1 fair (pushes ahead), 2 sharp (plans ahead)
 export function chooseMove(g, moves, level, roll, random = Math.random) {
   if (!moves.length) return null;
   const by = moves[0].by ?? moves[0].seat;
   if (moves.length === 1) return moves[0];
-  g = seen(g, by);
   if (level === 2) return plan(g, moves, by, roll, random);
   if (level === 0 && random() < 0.6) {
     const rivals = moves.filter(m => m.seat !== by), some = rivals.length ? rivals : moves;
@@ -331,7 +331,7 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [-7, -2], discount: [1, 1], both: [5, 1], out: [2, 2.5], iron: [-19, -1], snow: [3.5, 4.5], jump: [2, 0.5], flex: [11, 14], start: [2, 3.5], camo: [0, 0] };
+export const VALUE = { double: [-7, -2], discount: [1, 1], both: [5, 1], out: [2, 2.5], iron: [-19, -1], snow: [3.5, 4.5], jump: [2, 0.5], flex: [11, 14], start: [2, 3.5] };
 const value = (g, id) => VALUE[id][g.seats.length > 2 ? 1 : 0];
 // Sharp players pay for a reroll when the average new pair beats what's on offer by enough
 // to be worth the money (a dollar spent well wins them roughly 0.4 extra games in 100).

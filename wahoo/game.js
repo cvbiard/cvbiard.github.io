@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, price, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, hidden, bumps, paidOuts, outCost, chooseSwap, chooseOut } from './rules.js?v=10';
-import { openRoom, joinRoom, random } from './net.js?v=9';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, price, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut } from './rules.js?v=11';
+import { openRoom, joinRoom, random } from './net.js?v=10';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -194,14 +194,13 @@ function placeBalls() {
   }));
   dressBalls();
 }
-// Party Mode: a ring around a marble with one coloured section per modifier, unless its owner has Active Camo
-const shownMods = (s, m) => game.party && game.seats.includes(s) && !hidden(game, s, me) ? game.mods[s][m] : [];
+// Party Mode: a ring around a marble with one coloured section per modifier
 const rings = balls.map(row => row.map(() => { const g = new THREE.Group(); scene.add(g); return g; }));
 const ringMats = Object.fromEntries(Object.entries(MODS).map(([id, m]) => [id, new THREE.MeshBasicMaterial({ color: m.color })]));
 const ringGeos = Object.keys(MODS).map((_, i) => new THREE.TorusGeometry(0.5, 0.1, 10, 40, Math.PI * 2 / (i + 1)));
 function dressBalls() {
   rings.forEach((row, s) => row.forEach((g, m) => {
-    const ids = shownMods(s, m);
+    const ids = game.party && game.seats.includes(s) ? game.mods[s][m] : [];
     g.clear();
     ids.forEach((id, i) => {
       const r = new THREE.Mesh(ringGeos[ids.length - 1], ringMats[id]);
@@ -539,7 +538,7 @@ function peek(at) {
   peeked = id; $('peek').hidden = !at;
   if (!at) return;
   const [s, m] = at;
-  $('peek').replaceChildren(...shownMods(s, m).map(id => {
+  $('peek').replaceChildren(...game.mods[s][m].map(id => {
     const p = make('p', {}, make('i'), make('b', { textContent: MODS[id].name + (id === 'snow' ? ` (now +${game.streak[s][m]})` : '') }), ` ${MODS[id].text}`);
     p.style.setProperty('--c', MODS[id].color); return p;
   }));
@@ -548,8 +547,8 @@ function peek(at) {
 }
 function marbleUnder(e) {
   let best = null, near = 22;
-  if (game.party) for (const s of game.seats) game.mods[s].forEach((_, m) => {
-    if (!shownMods(s, m).length) return;
+  if (game.party) for (const s of game.seats) game.mods[s].forEach((ids, m) => {
+    if (!ids.length) return;
     const [x, y] = screen(balls[s][m].position), d = Math.hypot(x - e.clientX, y - e.clientY);
     if (d < near) { near = d; best = [s, m]; }
   });
@@ -652,7 +651,7 @@ async function show(ev) {
   } else if (ev.t === 'shop') {
     say(`${nameOf(ev.seat)} looks around the shop`); await wait(800);
   } else if (ev.t === 'sell') {
-    say(hidden(game, ev.seat, me) ? `${does(ev.seat, 'sell')} a hidden modifier` : `${does(ev.seat, 'sell')} ${MODS[ev.id].name} for $${resale(game, ev.seat, ev.marble, ev.id)}`);
+    say(`${does(ev.seat, 'sell')} ${MODS[ev.id].name} for $${resale(game, ev.seat, ev.marble, ev.id)}`);
     sell(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers();
     if (ev.seat !== me) await wait(1000);
   } else if (ev.t === 'reroll') {
@@ -660,9 +659,9 @@ async function show(ev) {
     say(`${does(ev.seat, 'pay')} $${ev.cost} to reroll the shop`);
     if (ev.seat !== me) await wait(1000);
   } else if (ev.t === 'buy') {
-    const cost = ev.id && price(game, ev.seat, ev.id), secret = hidden(game, ev.seat, me); // their first Active Camo is still announced
+    const cost = ev.id && price(game, ev.seat, ev.id);
     if (ev.id) { buy(game, ev.seat, ev.marble, ev.id); sfx.buy(); dressBalls(); showPlayers(); }
-    say(ev.id && secret ? `${does(ev.seat, 'buy')} a hidden modifier` : ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${cost}` : `${does(ev.seat, 'leave')} the shop without buying`);
+    say(ev.id ? `${does(ev.seat, 'buy')} ${MODS[ev.id].name} for $${cost}` : `${does(ev.seat, 'leave')} the shop without buying`);
     await wait(ev.seat === me ? 700 : 1300);
   } else if (ev.t === 'end') {
     if (online?.role === 'guest') { game = ev.game; placeBalls(); }
