@@ -21,8 +21,8 @@ export const REROLL = 5, REROLL_STEP = 1; // the first reroll's price, and how m
 export const MODS = {
   double: { name: 'Double Time', price: 15, color: '#e0559a', text: 'This marble moves twice as many spaces forward. Moving backward is the normal amount.' },
   both: { name: 'Two-Way', price: 10, color: '#35b5c9', text: 'Your rolls can move this marble forward or backward, but not back past your start hole.' },
-  out: { name: 'Easy Out', price: 6, color: '#f28a2e', base: true, text: 'This marble can come out of base on any roll.' },
-  iron: { name: 'Ironclad', price: 12, color: '#8d96a3', text: 'This marble can’t be bumped, but it moves 2 less than you roll. A 1 moves it backward.' },
+  out: { name: 'Easy Out', price: 10, color: '#f28a2e', base: true, text: 'All your marbles can come out of base on any roll. This works even while its own marble is in base.' },
+  iron: { name: 'Ironclad', price: 12, color: '#8d96a3', text: 'This marble can’t be bumped, but it moves 2 less than you roll. A 1 moves it backward. It needs a 3 to leave the center instead of a 1.' },
   snow: { name: 'Snowball', price: 15, color: '#8a5cd6', text: 'This marble moves 1 more space each time you move it. Moving another of your marbles resets it, and so does being sent to base.' },
   jump: { name: 'Leapfrog', price: 10, color: '#f5d327', text: 'All your marbles can jump over each other.' },
   flex: { name: 'Free Stride', price: 18, color: '#d62b2b', text: 'This marble can move the number you roll or any smaller number, even zero.' },
@@ -31,9 +31,11 @@ export const MODS = {
   spirit: { name: 'Free Spirit', price: 14, color: '#f7f3ea', text: 'All your marbles can enter the center from any inside corner.' },
   deal: { name: 'Deal Hunter', price: 5, color: '#8a5a34', text: 'Shop rerolls cost you 25% less, rounded up.' },
   trick: { name: 'Trickster', price: 16, color: '#a4dc32', text: 'When you roll a 6, this marble can swap places with another marble on the board instead of moving. You don’t roll again after a swap.' },
+  settle: { name: 'Settle In', price: 18, color: '#7d1f3f', text: 'Your marbles can’t be moved back out of your home row.' },
+  versatile: { name: 'Versatile', price: 10, color: '#ffc2a1', text: 'Your backward rolls from the center can move a marble forward instead.' },
 };
 export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].includes(mod);
-// Is it working right now? Leapfrog, Free Spirit and Deal Hunter help the whole team while their marble is out of base.
+// Is it working right now? The ones used through team() help all of the player's marbles.
 const on = (g, seat, marble, mod) => has(g, seat, marble, mod) && (MODS[mod].base || g.pos[seat][marble] !== BASE);
 const team = (g, seat, mod) => !!g.party && g.mods[seat].filter((_, m) => on(g, seat, m, mod)).length;
 export const full = (g, seat, marble) => g.mods[seat][marble].length >= SLOTS;
@@ -110,7 +112,8 @@ function travel(g, seat, marble, path, kind, extra) {
 const count = (p, n, dir = 1) => Array.from({ length: n }, (_, i) => p + dir * (i + 1));
 function backward(g, seat, marble, n, kind, extra) {
   const p = g.pos[seat][marble];
-  if (!(onTrack(p) || isHome(p)) || settled(g, seat, p) || p - n < 0) return null;
+  if (!(onTrack(p) || isHome(p)) || p - n < 0) return null;
+  if (isHome(p) && !isHome(p - n) && team(g, seat, 'settle')) return null;
   return travel(g, seat, marble, count(p, n, -1), kind, extra);
 }
 
@@ -176,9 +179,9 @@ export function legalMoves(g, seat, roll) {
     if (roll === 6 && p !== BASE && on(g, seat, m, 'trick')) swaps(g, seat, m, add);
     if (p === BASE) {
       const kind = kindOf(g, seat, m);
-      if ((roll === 1 || roll === 6 || on(g, seat, m, 'out')) && !waiting.has(kind)) { waiting.add(kind); comeOut(g, seat, m, roll, add); }
+      if ((roll === 1 || roll === 6 || team(g, seat, 'out')) && !waiting.has(kind)) { waiting.add(kind); comeOut(g, seat, m, roll, add); }
     } else if (p === CENTER) {
-      if (roll === 1) for (const c of CORNERS) add(travel(g, seat, m, [c], 'leave'));
+      if (roll === (on(g, seat, m, 'iron') ? 3 : 1)) for (const c of CORNERS) add(travel(g, seat, m, [c], 'leave'));
     } else {
       steps(g, seat, m, roll, add);
       // Moving zero is the same whichever marble does it, so it's offered once.
@@ -189,22 +192,28 @@ export function legalMoves(g, seat, roll) {
   return out;
 }
 
-// A marble is settled when it can't get any further into its home row.
-export function settled(g, seat, p) {
+// For computer players: can this marble get no further into its home row?
+function parked(g, seat, p) {
   if (!isHome(p)) return false;
   for (let q = p + 1; q <= GOAL; q++) if (!ownAt(g, seat, q)) return false;
   return true;
 }
 
 // Reaching the centre earns a roll that must push a marble backwards, whoever owns
-// it. That can pull one out of a home row unless it's settled. It can't pass or land
+// it, even out of a home row. It can't pass or land
 // on its owner's other marbles, or go back past its owner's start hole. Marbles in
-// base and the centre stay put. A 6 earns another one.
+// base and the centre stay put. A 6 earns another one. Versatile lets it push forward too,
+// by the plain roll, but not into the centre.
+export const versatile = (g, seat) => team(g, seat, 'versatile') > 0;
 export function backMoves(g, by, roll) {
   const out = [];
   for (const seat of g.seats) g.pos[seat].forEach((_, marble) => {
     const mv = backward(g, seat, marble, roll, 'back', { by });
     if (mv) out.push(mv);
+    const p = g.pos[seat][marble];
+    if (!versatile(g, by) || p === BASE || p === CENTER || p + roll > GOAL) return;
+    const ahead = travel(g, seat, marble, count(p, roll), 'back', { by, ahead: true });
+    if (ahead) out.push(ahead);
   });
   return out;
 }
@@ -352,9 +361,9 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [-7, -2], both: [2, 3], out: [2, 2.5], iron: [-24, 0], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15] };
+export const VALUE = { double: [-7, -2], both: [2, 0.5], out: [5, 11], iron: [-24, 3], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15], settle: [1, 18], versatile: [2, 4] };
 // A second one of these on the same team adds nothing.
-const spare = (g, seat, id) => ['jump', 'spirit'].includes(id) && g.mods[seat].some(m => m.includes(id));
+const spare = (g, seat, id) => ['jump', 'spirit', 'out', 'settle', 'versatile'].includes(id) && g.mods[seat].some(m => m.includes(id));
 const value = (g, id) => VALUE[id][g.seats.length > 2 ? 1 : 0];
 // Sharp players pay for a reroll when the average new pair beats what's on offer by enough
 // to be worth the money (a dollar spent well wins them roughly 0.4 extra games in 100).
@@ -419,7 +428,7 @@ export function chooseSale(g, seat, level, roll = null) {
       const wins = t => legalMoves(t, seat, roll).some(m => { const u = copy(t); applyMove(u, m); return u.winner === seat; });
       return wins(g) ? null : owned.find(o => wins(without(g, seat, o.marble, [o.id]))) ?? null;
     }
-    const idle = owned.find(o => !['flex', 'jump', 'spirit', 'deal', 'invest'].includes(o.id) && settled(g, seat, g.pos[seat][o.marble]));
+    const idle = owned.find(o => !['flex', 'jump', 'spirit', 'deal', 'invest', 'out', 'settle', 'versatile'].includes(o.id) && parked(g, seat, g.pos[seat][o.marble]));
     if (idle) return idle;
   }
   if (roll) return null;

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut, sameMove } from './rules.js?v=12';
-import { openRoom, joinRoom, random } from './net.js?v=11';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut, sameMove, versatile } from './rules.js?v=13';
+import { openRoom, joinRoom, random } from './net.js?v=12';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -429,7 +429,7 @@ function showPlayers() {
 function describe(mv) {
   const by = mv.by ?? mv.seat, bumped = bumps(mv)[0]?.seat;
   if (mv.paid) return `${does(by, 'pay')} $${mv.paid} to bring a marble out${mv.bump ? ` and bump${by === me ? '' : 's'} ${whose(bumped, by)} marble` : ''}`;
-  if (mv.kind === 'back') return `${does(by, 'move')} ${whose(mv.seat, by)} marble back ${mv.path.length}`
+  if (mv.kind === 'back') return `${does(by, 'move')} ${whose(mv.seat, by)} marble ${mv.ahead ? 'forward' : 'back'} ${mv.path.length}`
     + (mv.bump ? ` and bump${by === me ? '' : 's'} ${whose(bumped, by)} marble` : '');
   if (mv.door && mv.bump) return `${does(by, 'send')} two marbles back to base`;
   if (bumps(mv).length) return `${does(by, 'send')} ${whose(bumped, by)} marble back to base`;
@@ -449,7 +449,7 @@ function askRoll() {
 $('roll').onclick = () => rollNow?.();
 
 const WORD = { out: 'Out', move: 'Move', home: 'Home', center: 'Center', leave: 'Here', back: 'Back', reverse: 'Back', swap: 'Swap' };
-const word = mv => bumps(mv).length ? 'Bump' : WORD[mv.kind];
+const word = mv => bumps(mv).length ? 'Bump' : mv.ahead ? 'Forward' : WORD[mv.kind];
 const key = mv => `${mv.seat}-${mv.marble}`;
 let tags = [];
 // Moving zero (or having no move at all) is a button; everything else is a tag on the board.
@@ -470,8 +470,8 @@ function showTags() {
   tags = groups.map((moves, i) => {
     const mv = moves[0], back = mv.kind === 'back', label = moves.length > 1 ? 'Choose' : word(mv);
     const many = zoomed && groups.length > 4, far = (mv.kind === 'reverse' ? '−' : '+') + mv.path.length; // lots of choices: show how far each goes
-    const el = make('button', { textContent: back && !mv.bump ? i + 1 : many && mv.kind !== 'swap' ? (['Move', 'Back'].includes(label) ? far : `${far} ${label}`) : `${i + 1} ${label}` });
-    el.setAttribute('aria-label', `${i + 1}: ${back ? `${whose(mv.seat, me)} marble back ${mv.path.length}${mv.bump ? `, bump ${nameOf(mv.bump.seat)}` : ''}`
+    const el = make('button', { textContent: back && !mv.bump && !pick.moves.some(m => m.ahead) ? i + 1 : many && mv.kind !== 'swap' ? (['Move', 'Back'].includes(label) ? far : `${far} ${label}`) : `${i + 1} ${label}` });
+    el.setAttribute('aria-label', `${i + 1}: ${back ? `${whose(mv.seat, me)} marble ${moves.map(m => `${m.ahead ? 'forward' : 'back'} ${m.path.length}${m.bump ? `, bump ${nameOf(m.bump.seat)}` : ''}`).join(' or ')}`
       : moves.map(m => (bumps(m).length ? `bump ${bumps(m).map(b => nameOf(b.seat)).join(' and ')}` : m.kind === 'swap' ? `swap with ${m.other.seat === me ? 'your own marble' : nameOf(m.other.seat)}` : word(m).toLowerCase()) + (zoomed && ['move', 'reverse'].includes(m.kind) ? ` ${m.path.length}` : '')).join(' or ')}`);
     if (back) el.style.setProperty('--c', COLORS[hue(mv.seat)]), el.className = 'owned';
     el.onpointerenter = el.onfocus = () => mark(moves); el.onpointerleave = el.onblur = () => mark(chosenMoves());
@@ -638,9 +638,9 @@ async function show(ev) {
   if (ev.t === 'turn') {
     if (online?.role === 'guest') { ({ game, match } = ev); online.speed = ev.speed; placeBalls(); wake(); }
     showPlayers();
-    const s = game.turn;
-    say(game.back?.more ? `${nameOf(s)} rolled a 6. ${s === me ? 'Roll to move another marble back' : 'Going again'}`
-      : game.back ? (s === me ? 'You’re in the middle! Roll to move a marble back' : `${nameOf(s)} rolls to move a marble back`)
+    const s = game.turn, ways = versatile(game, s) ? 'back or forward' : 'back';
+    say(game.back?.more ? `${nameOf(s)} rolled a 6. ${s === me ? `Roll to move another marble ${ways}` : 'Going again'}`
+      : game.back ? (s === me ? `You’re in the middle! Roll to move a marble ${ways}` : `${nameOf(s)} rolls to move a marble ${ways}`)
       : game.again ? (s === me ? 'You rolled a 6. Go again' : `${nameOf(s)} goes again`)
       : s === me ? 'Your turn' : `${nameOf(s)}’s turn`);
   } else if (ev.t === 'roll') {
@@ -656,7 +656,7 @@ async function show(ev) {
     let mv;
     if (moves.length === 1 && prefs.auto && !saleHelps(game, me, ev.n)) { await wait(350); mv = moves[0]; }
     else {
-      say(game.back ? `Pick a marble to move back ${ev.n}` : `You rolled a ${ev.n}. ${moves.some(m => m.kind !== 'stay') ? 'Pick a marble' : moves.length ? 'You can only stay put' : 'No move unless you sell something'}`);
+      say(game.back ? `Pick a marble to move ${versatile(game, me) ? 'back or forward' : 'back'} ${ev.n}` : `You rolled a ${ev.n}. ${moves.some(m => m.kind !== 'stay') ? 'Pick a marble' : moves.length ? 'You can only stay put' : 'No move unless you sell something'}`);
       offerSale(true); mv = await askMove(moves);
     }
     if (current()) offerSale(false), reply('move', mv && { seat: mv.seat, marble: mv.marble, to: mv.to, kind: mv.kind });
