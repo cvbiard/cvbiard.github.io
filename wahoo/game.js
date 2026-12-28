@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut, sameMove, versatile } from './rules.js?v=15';
-import { openRoom, joinRoom, random } from './net.js?v=13';
+import { BASE, LAST, CENTER, isHome, newGame, legalMoves, backMoves, applyMove, nextSeat, chooseMove, MODS, income, stockShop, buy, chooseBuy, resale, sell, saleHelps, chooseSale, upgrade, canReroll, rerollCost, chooseReroll, SLOTS, full, bumps, paidOuts, outCost, chooseSwap, chooseOut, sameMove, versatile } from './rules.js?v=16';
+import { openRoom, joinRoom, random } from './net.js?v=14';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#cf3a2b', '#2a5fc0', '#efb21e', '#1f7a4a'];
@@ -652,7 +652,7 @@ async function show(ev) {
     // Selling asks the same question again, so only the latest one may answer.
     const now = epoch, id = ++asked, current = () => now === epoch && id === asked;
     if (ev.kind === 'roll') { offerSale(true); offerOut(); await askRoll(); if (current()) { offerSale(false); reply('roll', true); } return; }
-    if (ev.kind === 'shop') { say(full(game, me, ev.marble) ? 'This marble is full' : ev.bought ? 'Buy more or leave the shop' : 'Pick a modifier for this marble'); offerSale(true); const id = await askShop(ev); if (current()) { offerSale(false); reply('shop', { id }); } return; }
+    if (ev.kind === 'shop') { say(full(game, me, ev.marble) ? 'This marble is full' : ev.bought ? 'Buy more or leave the shop' : ev.invited ? 'You were swapped into the middle! Pick a modifier for that marble' : 'Pick a modifier for this marble'); offerSale(true); const id = await askShop(ev); if (current()) { offerSale(false); reply('shop', { id }); } return; }
     const moves = movesFor(me, ev.n);
     let mv;
     if (moves.length === 1 && prefs.auto && !saleHelps(game, me, ev.n)) { await wait(350); mv = moves[0]; }
@@ -775,8 +775,8 @@ async function computerSales(seat, n) {
   let s;
   while (game.party && !game.back && (s = chooseSale(game, seat, match.level, n))) await announce({ t: 'sell', seat, ...s });
 }
-async function visitShop(seat, marble) {
-  let shop = { marble, offers: stockShop(game, seat, marble), rerolls: 0, bought: false }, id;
+async function visitShop(seat, marble, invited = false) {
+  let shop = { marble, invited, offers: stockShop(game, seat, marble), rerolls: 0, bought: false }, id;
   if (isComputer(seat)) {
     await announce({ t: 'shop', seat });
     do {
@@ -802,6 +802,13 @@ async function run() {
     save();
     match.away = online ? online.people.filter(p => !p.link && p.seat !== me).map(p => p.seat) : [];
     announce({ t: 'turn', game: clone(game), match: clone(match), speed: prefs.speed });
+    const visit = game.invited?.find(v => v.seat === seat); // a rival's Trickster put this player in the center
+    if (visit) {
+      if (isComputer(seat)) await wait(350);
+      await visitShop(seat, visit.marble, true);
+      game.invited = game.invited.filter(v => v !== visit);
+      continue; // then the turn starts as usual
+    }
     if (isComputer(seat)) { await wait(350); await computerSales(seat); const out = chooseOut(game, seat, match.level); if (out) await announce({ t: 'move', mv: out }); } else await decide(seat, 'roll');
     const n = (seat === me && !online && devRoll) || rollDie();
     game.stats[seat].rolls++;

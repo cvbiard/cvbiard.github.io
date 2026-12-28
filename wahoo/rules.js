@@ -30,8 +30,7 @@ export const MODS = {
   invest: { name: 'Wise Investment', price: 10, color: '#3fae5a', base: true, text: 'This marble earns you $1 every turn, even when it isn’t in base.' },
   spirit: { name: 'Free Spirit', price: 14, color: '#f7f3ea', text: 'All your marbles can enter the center from any inside corner.' },
   deal: { name: 'Deal Hunter', price: 5, color: '#8a5a34', text: 'Shop rerolls cost you 25% less, rounded up.' },
-  trick: { name: 'Trickster', price: 16, color: '#a4dc32', text: 'When you roll a 6, this marble can swap places with another marble on the board instead of moving. You don’t roll again after a swap.' },
-  settle: { name: 'Settle In', price: 18, color: '#7d1f3f', text: 'Your marbles can’t be moved back out of your home row.' },
+  trick: { name: 'Trickster', price: 16, color: '#a4dc32', text: 'When you roll a 6, this marble can swap places with another marble on the board instead of moving. You don’t roll again after a swap. If it puts a rival’s marble in the center, the shop opens for them at the start of their next turn.' },
   versatile: { name: 'Versatile', price: 10, color: '#ffc2a1', text: 'Your backward rolls from the center can move a marble forward instead.' },
 };
 export const has = (g, seat, marble, mod) => !!g.party && g.mods[seat][marble].includes(mod);
@@ -114,8 +113,7 @@ function travel(g, seat, marble, path, kind, extra) {
 const count = (p, n, dir = 1) => Array.from({ length: n }, (_, i) => p + dir * (i + 1));
 function backward(g, seat, marble, n, kind, extra) {
   const p = g.pos[seat][marble];
-  if (!(onTrack(p) || isHome(p)) || p - n < 0) return null;
-  if (isHome(p) && !isHome(p - n) && team(g, seat, 'settle')) return null;
+  if (!(onTrack(p) || isHome(p)) || settled(g, seat, p) || p - n < 0) return null;
   return travel(g, seat, marble, count(p, n, -1), kind, extra);
 }
 
@@ -194,15 +192,15 @@ export function legalMoves(g, seat, roll) {
   return out;
 }
 
-// For computer players: can this marble get no further into its home row?
-function parked(g, seat, p) {
+// A marble is settled when it can't get any further into its home row. Then nothing moves it back.
+export function settled(g, seat, p) {
   if (!isHome(p)) return false;
   for (let q = p + 1; q <= GOAL; q++) if (!ownAt(g, seat, q)) return false;
   return true;
 }
 
 // Reaching the centre earns a roll that must push a marble backwards, whoever owns
-// it, even out of a home row. It can't pass or land
+// it. That can pull one out of a home row unless it's settled. It can't pass or land
 // on its owner's other marbles, or go back past its owner's start hole. Marbles in
 // base and the centre stay put. A 6 earns another one. Versatile lets it push forward too,
 // by the plain roll, but not into the centre.
@@ -222,9 +220,16 @@ export function backMoves(g, by, roll) {
 
 const stay = (g, seat, marble) => ({ seat, marble, from: g.pos[seat][marble], to: g.pos[seat][marble], path: [], kind: 'stay', bump: null });
 export const bumps = mv => [mv.door, mv.bump].filter(Boolean);
+// A swap that puts a rival's marble in the centre. It opens the shop for them before their next roll:
+// g.invited lists those visits as { seat, marble } until they happen.
+const sendsIn = mv => mv.kind === 'swap' && mv.other.seat !== mv.seat && mv.other.to === CENTER;
 export function applyMove(g, mv) {
   if (mv.kind === 'stay') return;
-  if (mv.kind === 'swap') { g.pos[mv.seat][mv.marble] = mv.to; g.pos[mv.other.seat][mv.other.marble] = mv.other.to; return; } // doesn't count as moving
+  if (mv.kind === 'swap') {
+    g.pos[mv.seat][mv.marble] = mv.to; g.pos[mv.other.seat][mv.other.marble] = mv.other.to; // doesn't count as moving
+    if (sendsIn(mv)) g.invited = [...(g.invited ?? []).filter(v => v.seat !== mv.other.seat || v.marble !== mv.other.marble), { seat: mv.other.seat, marble: mv.other.marble }];
+    return;
+  }
   if (mv.paid) { g.money[mv.seat] -= mv.paid; g.outs[mv.seat]++; }
   for (const hit of bumps(mv)) {
     const by = mv.by ?? mv.seat;
@@ -307,8 +312,9 @@ function quick(g, moves, by) { // a fast, sensible move for everyone in the imag
   return best;
 }
 const CHEAPEST = Math.min(...Object.values(MODS).map(m => m.price));
-// In Party Mode the centre is also a chance to shop.
-const shopPull = (g, by, mv) => g.party && mv.kind === 'center' && !full(g, by, mv.marble) && g.money[by] >= CHEAPEST ? 12 : 0;
+// In Party Mode the centre is also a chance to shop, for a rival too if they're swapped into it.
+const canShop = (g, seat, marble) => g.party && !full(g, seat, marble) && g.money[seat] >= CHEAPEST;
+const shopPull = (g, by, mv) => mv.kind === 'center' && canShop(g, by, mv.marble) ? 12 : sendsIn(mv) && canShop(g, mv.other.seat, mv.other.marble) ? -5 : 0;
 function imagine(g, by, mv, roll, dice) {
   let seat = by, back = mv.kind === 'back' ? g.back ?? {} : null;
   const step = (m, n) => {
@@ -363,9 +369,9 @@ export function chooseMove(g, moves, level, roll, random = Math.random) {
 // What a computer buys: easy players grab anything, fair ones the priciest thing they
 // can afford, and sharp ones what wins most often in practice games. null buys nothing.
 // [with one rival, with more]: roughly how many extra games in 100 each modifier wins.
-export const VALUE = { double: [-7, -2], both: [2, 0.5], out: [3, 5], iron: [-24, 3], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15], settle: [1, 18], versatile: [2, 4] };
+export const VALUE = { double: [-7, -2], both: [2, 0.5], out: [3, 5], iron: [-24, 3], snow: [4, 5.5], jump: [10, 3], flex: [12, 11], start: [2, 4], invest: [2, 0.5], spirit: [12, 7], deal: [0, 0], trick: [2, 15], versatile: [2, 4] };
 // A second one of these on the same team adds nothing.
-const spare = (g, seat, id) => ['jump', 'spirit', 'out', 'settle', 'versatile'].includes(id) && g.mods[seat].some(m => m.includes(id));
+const spare = (g, seat, id) => ['jump', 'spirit', 'out', 'versatile'].includes(id) && g.mods[seat].some(m => m.includes(id));
 const value = (g, id) => VALUE[id][g.seats.length > 2 ? 1 : 0];
 // Sharp players pay for a reroll when the average new pair beats what's on offer by enough
 // to be worth the money (a dollar spent well wins them roughly 0.4 extra games in 100).
@@ -430,7 +436,7 @@ export function chooseSale(g, seat, level, roll = null) {
       const wins = t => legalMoves(t, seat, roll).some(m => { const u = copy(t); applyMove(u, m); return u.winner === seat; });
       return wins(g) ? null : owned.find(o => wins(without(g, seat, o.marble, [o.id]))) ?? null;
     }
-    const idle = owned.find(o => !['flex', 'jump', 'spirit', 'deal', 'invest', 'out', 'settle', 'versatile'].includes(o.id) && parked(g, seat, g.pos[seat][o.marble]));
+    const idle = owned.find(o => !['flex', 'jump', 'spirit', 'deal', 'invest', 'out', 'versatile'].includes(o.id) && settled(g, seat, g.pos[seat][o.marble]));
     if (idle) return idle;
   }
   if (roll) return null;
